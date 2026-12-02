@@ -3,10 +3,14 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
-import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
+import type { Board, BotItem, FocusRequest, ItemDetail, Layout, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
+import { Avatar, Icon } from './icons'
+import { BotPicker, GroupBar, SetupCard, UndoBar } from './groups-ui'
+import { findGroup } from '../groups'
 import {
+  UNGROUPED,
   askOf,
   buildView,
   DEFAULT_OPEN,
@@ -25,47 +29,9 @@ const SEEN_KEY = 'seen'
 const UNDO_MS = 4_000
 const FIRST_READ_RETRIES = 3
 const RETRY_AFTER_MS = 3_000
-
-const PATHS = {
-  refresh: [
-    'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8',
-    'M21 3v5h-5',
-    'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
-    'M8 16H3v5'
-  ],
-  chevron: ['m9 18 6-6-6-6'],
-  keyboard: [
-    'M10 8h.01',
-    'M12 12h.01',
-    'M14 8h.01',
-    'M16 12h.01',
-    'M18 8h.01',
-    'M6 8h.01',
-    'M7 16h10',
-    'M8 12h.01',
-    'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z'
-  ],
-  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
-  check: ['M20 6 9 17l-5-5'],
-  external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
-} as const
-
-function Icon({ name, size = 14, spin = false }: { name: keyof typeof PATHS; size?: number; spin?: boolean }) {
-  return html`<svg
-    class=${`icon${spin ? ' spin' : ''}`}
-    width=${size}
-    height=${size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    ${PATHS[name].map((d) => html`<path d=${d} />`)}
-  </svg>`
-}
+const SETUP_KEY = 'groupsSetup'
+/** How long Undo stays after a change to the groups. */
+const UNDO_LAYOUT_MS = 10_000
 
 /** Linear-style status rings: needs you is a filled amber dot, in progress half full, waiting a quarter, planned dashed. */
 function StatusRing({ status }: { status: GroupKey }) {
@@ -96,35 +62,16 @@ function StatusRing({ status }: { status: GroupKey }) {
   </svg>`
 }
 
-function Avatar({ name, src, size }: { name: string; src: string | null; size: number }) {
-  if (src)
-    return html`<img
-      class="avatar"
-      src=${src}
-      alt=""
-      width=${size}
-      height=${size}
-      style=${`width:${size}px;height:${size}px`}
-    />`
-  const initials = name
-    .split(/\s+/)
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
-  return html`<span class="avatar fallback" style=${`width:${size}px;height:${size}px`} aria-hidden="true"
-    >${initials}</span
-  >`
-}
-
 function BotStrip({
   bots,
   current,
-  onPick
+  onPick,
+  onAdd = null
 }: {
   bots: BotChip[]
   current: string | null
   onPick: (bot: string | null) => void
+  onAdd?: (() => void) | null
 }) {
   const strings = t().panel
   return html`<div class="bots" role="group" aria-label=${strings.filterByBot}>
@@ -142,6 +89,13 @@ function BotStrip({
           ${bot.needsYou ? html`<span class="count" aria-hidden="true">${bot.needsYou}</span>` : null}
         </button>`
     )}
+    ${
+      onAdd
+        ? html`<button class="bot add" title=${strings.groups.addBots} onClick=${onAdd}>
+            <${Icon} name="plus" size=${13} />${strings.groups.addBots}
+          </button>`
+        : null
+    }
   </div>`
 }
 
@@ -812,6 +766,12 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [bot, setBot] = useState<string | null>(null)
+  const [group, setGroup] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [undo, setUndo] = useState<{ label: string; before: Layout } | null>(null)
+  const [setup, setSetup] = useState<'loading' | 'show' | 'hidden'>('loading')
+  const [groupNote, setGroupNote] = useState<string | null>(null)
   const [open, setOpen] = useState<GroupKey[]>(DEFAULT_OPEN)
   const [uncapped, setUncapped] = useState<GroupKey[]>([])
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -959,6 +919,41 @@ export function App() {
     }
   }
 
+  // layout saves go one after another, each from the board the last one returned
+  const saving = useRef<Promise<void>>(Promise.resolve())
+  const undoTimer = useRef<ReturnType<typeof setTimeout>>()
+  function saveLayout(layout: Layout, did: string | null = null): void {
+    if (board) setUndo(did ? { label: did, before: board.layout } : null)
+    clearTimeout(undoTimer.current)
+    if (did) undoTimer.current = setTimeout(() => setUndo(null), UNDO_LAYOUT_MS)
+    setBoard((current: Board | null) => (current ? { ...current, layout } : current))
+    saving.current = saving.current.then(async () => {
+      try {
+        setBoard(await orca.plugin.request('layout.save', { layout }, { timeoutMs: 45_000 }))
+        setGroupNote(null)
+      } catch {
+        setGroupNote(t().panel.groups.saveFailed)
+      }
+    })
+  }
+
+  // the first-run card shows until the person makes groups or puts it away
+  useEffect(() => {
+    orca.host.call('storage.get', { key: SETUP_KEY }).then(
+      (stored) => setSetup(stored.value === 'done' ? 'hidden' : 'show'),
+      () => setSetup('show')
+    )
+  }, [])
+  function endSetup(): void {
+    setSetup('hidden')
+    void orca.host.call('storage.set', { key: SETUP_KEY, value: 'done' }).catch(() => undefined)
+  }
+  function pickGroup(next: string | null): void {
+    setGroup(next)
+    setPicking(false)
+    setCreating(false)
+  }
+
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     if (until !== null) markSeen(item)
     try {
@@ -1026,7 +1021,10 @@ export function App() {
     }
   }, [])
 
-  const view = useMemo(() => (board ? buildView(board, { bot, open, uncapped }) : null), [board, bot, open, uncapped])
+  const view = useMemo(
+    () => (board ? buildView(board, { group, bot, open, uncapped }) : null),
+    [board, group, bot, open, uncapped]
+  )
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
   const [keysShown, setKeysShown] = useState(false)
@@ -1109,6 +1107,8 @@ export function App() {
   }
 
   const fresh = board.items.filter((item) => isFresh(item) && !isSnoozed(item, board.loadedAt))
+  const firstRun = setup === 'show' && board.layout.groups.length === 0
+  const chosen = view.group === null || view.group === UNGROUPED ? undefined : findGroup(board.layout, view.group)
   return html`<main>
     <div class="header">
       <div style="flex:1;min-width:0">
@@ -1147,7 +1147,51 @@ export function App() {
         : null
     }
     <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
-    <${BotStrip} bots=${view.bots} current=${view.bot} onPick=${setBot} />
+    ${
+      firstRun
+        ? html`<${SetupCard}
+            board=${board}
+            onApply=${(layout: Layout) => {
+              saveLayout(layout, strings.groups.did.made(layout.groups.length))
+              endSetup()
+            }}
+            onOwn=${() => {
+              endSetup()
+              setCreating(true)
+            }}
+            onDismiss=${endSetup}
+          />`
+        : html`<${GroupBar}
+            board=${board}
+            view=${view}
+            creating=${creating}
+            onCreating=${setCreating}
+            onPick=${pickGroup}
+            onSave=${saveLayout}
+            onCreated=${(id: string) => {
+              pickGroup(id)
+              setPicking(true)
+            }}
+            onEditBots=${() => setPicking(true)}
+          />`
+    }
+    <${BotStrip}
+      bots=${view.bots}
+      current=${view.bot}
+      onPick=${setBot}
+      onAdd=${chosen && !picking ? () => setPicking(true) : null}
+    />
+    ${
+      chosen && picking
+        ? html`<${BotPicker}
+            board=${board}
+            groupId=${chosen.id}
+            onSave=${saveLayout}
+            onDone=${() => setPicking(false)}
+          />`
+        : null
+    }
+    ${groupNote ? html`<div class="notice" role="status">${groupNote}</div>` : null}
     ${
       board.failures.length
         ? html`<div class="notice" role="status">
@@ -1158,36 +1202,56 @@ export function App() {
     }
     ${error ? html`<div class="notice danger" role="alert"><strong>${strings.refreshFailed}</strong>${error}</div>` : null}
     ${
-      view.empty
-        ? html`<div class="empty">
-            <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
-            <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
-          </div>`
-        : view.groups.map(
-            (group) =>
-              html`<${Group}
-                key=${group.status}
-                group=${group}
-                board=${board}
-                showBot=${view.bot === null}
-                actions=${{
-                  expanded,
-                  details,
-                  openNote,
-                  foldsOpen,
-                  fresh: isFresh,
-                  quick: (item: BotItem) => quick[quickKey(item)],
-                  onQuick: quickAnswer,
-                  onUndo: undoQuick,
-                  selected,
-                  onToggle: toggleItem,
-                  onOpenChat: openChat,
-                  onSnooze: snooze
-                }}
-                onToggle=${() => setOpen((list) => toggle(list, group.status))}
-                onMore=${() => setUncapped((list) => toggle(list, group.status))}
-              />`
-          )
+      view.empty && chosen && !view.bots.length
+        ? picking
+          ? null
+          : html`<div class="empty">
+              <strong>${strings.groups.emptyGroup(chosen.name)}</strong>
+              <button class="go" onClick=${() => setPicking(true)}>
+                <${Icon} name="plus" size=${12} />${strings.groups.addBots}
+              </button>
+            </div>`
+        : view.empty
+          ? html`<div class="empty">
+              <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
+              <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
+            </div>`
+          : view.groups.map(
+              (group) =>
+                html`<${Group}
+                  key=${group.status}
+                  group=${group}
+                  board=${board}
+                  showBot=${view.bot === null}
+                  actions=${{
+                    expanded,
+                    details,
+                    openNote,
+                    foldsOpen,
+                    fresh: isFresh,
+                    quick: (item: BotItem) => quick[quickKey(item)],
+                    onQuick: quickAnswer,
+                    onUndo: undoQuick,
+                    selected,
+                    onToggle: toggleItem,
+                    onOpenChat: openChat,
+                    onSnooze: snooze
+                  }}
+                  onToggle=${() => setOpen((list) => toggle(list, group.status))}
+                  onMore=${() => setUncapped((list) => toggle(list, group.status))}
+                />`
+            )
+    }
+    ${
+      undo
+        ? html`<${UndoBar}
+            label=${undo.label}
+            onUndo=${() => {
+              saveLayout(undo.before)
+              setUndo(null)
+            }}
+          />`
+        : null
     }
   </main>`
 }

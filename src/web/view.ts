@@ -4,6 +4,7 @@ import { language, t } from '../i18n'
 
 export { isSnoozed }
 import type { Board, BotItem, ItemStatus, LinkedPr } from '../protocol'
+import { botsIn, childGroups, findGroup, groupPath, needsOf } from '../groups'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
 export const ROW_CAP = 6
@@ -13,7 +14,12 @@ export const DEFAULT_OPEN: GroupKey[] = ['needs_you', 'in_progress']
 /** A status group, or the items set aside until a later day, whatever their status. */
 export type GroupKey = ItemStatus | 'snoozed'
 
+/** The group chip that shows the bots in no group. */
+export const UNGROUPED = '__ungrouped'
+
 export type Choices = {
+  /** A group id, UNGROUPED, or null for every bot. */
+  group?: string | null
   bot: string | null
   open: GroupKey[]
   uncapped: GroupKey[]
@@ -32,7 +38,18 @@ export type GroupView = {
   canCollapse: boolean
 }
 
+export type GroupChip = { id: string; name: string; red: number }
+
+export type GroupBar = {
+  /** The groups from the top level down to the chosen one. */
+  path: { id: string; name: string }[]
+  /** The groups to pick next: those inside the chosen group, or the top level. */
+  chips: GroupChip[]
+}
+
 export type View = {
+  group: string | null
+  groupBar: GroupBar
   headline: string | null
   since: string | null
   bots: BotChip[]
@@ -42,8 +59,9 @@ export type View = {
 }
 
 /** The bots in the strip: those with something waiting on you first, then by name. */
-function botChips(board: Board): BotChip[] {
+function botChips(board: Board, scope: Set<string> | null): BotChip[] {
   return choices(board.items.map((item) => item.bot))
+    .filter((name) => scope === null || scope.has(name))
     .map((name) => {
       const own = board.items.filter((item) => item.bot === name)
       return {
@@ -56,12 +74,44 @@ function botChips(board: Board): BotChip[] {
     .sort((a, b) => b.needsYou - a.needsYou || a.name.localeCompare(b.name, language()))
 }
 
+/** The bots in no group: every bot Orca lists, less those the person grouped. */
+export function ungroupedBots(board: Board): string[] {
+  const grouped = new Set(board.layout.groups.flatMap((g) => g.bots))
+  const all = board.bots.length ? board.bots : choices(board.items.map((item) => item.bot))
+  return all.filter((bot) => !grouped.has(bot))
+}
+
+function groupBar(board: Board, group: string | null): GroupBar {
+  const layout = board.layout
+  const away = (item: BotItem) => isSnoozed(item, board.loadedAt)
+  const chip = (id: string, name: string, bots: string[]): GroupChip => ({
+    id,
+    name,
+    ...needsOf(bots, board.items, away)
+  })
+  if (group === UNGROUPED) return { path: [{ id: UNGROUPED, name: t().panel.groups.ungrouped }], chips: [] }
+  const chips = childGroups(layout, group).map((g) => chip(g.id, g.name, botsIn(layout, g.id)))
+  const loose = group === null && layout.groups.length ? ungroupedBots(board) : []
+  return {
+    path: group === null ? [] : groupPath(layout, group).map((g) => ({ id: g.id, name: g.name })),
+    chips: loose.length ? [...chips, chip(UNGROUPED, t().panel.groups.ungrouped, loose)] : chips
+  }
+}
+
 export function buildView(board: Board, chosen: Choices): View {
-  const bots = botChips(board)
+  // a stored group that was deleted falls back to every bot
+  const group =
+    chosen.group === UNGROUPED || findGroup(board.layout, chosen.group ?? null) ? (chosen.group ?? null) : null
+  const scope =
+    group === null ? null : new Set(group === UNGROUPED ? ungroupedBots(board) : botsIn(board.layout, group))
+  const bots = botChips(board, scope)
   // a stored choice whose bot left the board falls back to all, instead of hiding everything
   const bot = chosen.bot !== null && bots.some((chip) => chip.name === chosen.bot) ? chosen.bot : null
   const now = board.loadedAt
-  const filtered = applyFilters(board.items, { bot })
+  const filtered = applyFilters(
+    board.items.filter((item) => scope === null || scope.has(item.bot)),
+    { bot }
+  )
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const snoozed = filtered
     .filter((item) => isSnoozed(item, now))
@@ -88,6 +138,8 @@ export function buildView(board: Board, chosen: Choices): View {
   })
   const strings = t()
   return {
+    group,
+    groupBar: groupBar(board, group),
     headline:
       count === 0
         ? null

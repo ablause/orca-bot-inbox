@@ -8,7 +8,9 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}): Board => 
   failures: [],
   items,
   avatars,
-  snoozedHere: []
+  snoozedHere: [],
+  bots: [],
+  layout: { groups: [] }
 })
 const chosen = { bot: null, open: DEFAULT_OPEN, uncapped: [] }
 
@@ -181,4 +183,34 @@ test('the English header counts with plurals, and the folds and snoozes read in 
       ]
     )
   })
+})
+
+test('a group narrows items and bots to its bots and its nested groups, and offers its children', () => {
+  const grouped: Board = {
+    ...sample,
+    bots: ['Release Manager', 'DevEx Engineer', 'Bot Father'],
+    layout: {
+      groups: [
+        { id: 'ship', name: 'Ship', parent: null, bots: ['Release Manager'] },
+        { id: 'dx', name: 'DX', parent: 'ship', bots: ['DevEx Engineer'] }
+      ]
+    }
+  }
+  const top = buildView(grouped, chosen)
+  assert.deepEqual(top.groupBar.chips, [
+    { id: 'ship', name: 'Ship', red: 3 },
+    { id: '__ungrouped', name: 'Hors groupe', red: 0 }
+  ])
+  const ship = buildView(grouped, { ...chosen, group: 'ship' })
+  assert.deepEqual(
+    ship.bots.map((b) => b.name),
+    ['Release Manager', 'DevEx Engineer']
+  )
+  assert.deepEqual(ship.groupBar.path, [{ id: 'ship', name: 'Ship' }])
+  assert.deepEqual(
+    ship.groupBar.chips.map((c) => c.id),
+    ['dx']
+  )
+  // a group deleted elsewhere falls back to every bot
+  assert.equal(buildView(grouped, { ...chosen, group: 'gone' }).group, null)
 })

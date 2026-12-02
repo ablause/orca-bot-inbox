@@ -63,6 +63,16 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
 }
 
+/** One of the person's own groups; its place in `Layout.groups` is the person's order among its siblings. */
+export type Group = {
+  id: string
+  name: string
+  parent: string | null
+  /** Bot names, in the order the person added them; a bot can be in several groups. */
+  bots: string[]
+}
+export type Layout = { groups: Group[] }
+
 export type Board = {
   items: BotItem[]
   /** Bots whose items could not be read, with why. */
@@ -72,6 +82,9 @@ export type Board = {
   avatars: Record<string, string>
   /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
   snoozedHere: number[]
+  /** Every bot on this computer, by name, including those with no open item. */
+  bots: string[]
+  layout: Layout
 }
 
 declare module 'orca' {
@@ -91,6 +104,8 @@ declare module 'orca' {
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    /** Stores the person's groups and answers the board with them. */
+    'layout.save': { input: { layout: Layout }; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

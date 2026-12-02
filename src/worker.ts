@@ -5,7 +5,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotItem, ItemDetail } from './protocol.ts'
+import type { Board, BotItem, ItemDetail, Layout } from './protocol.ts'
+import { EMPTY_LAYOUT, normalizeLayout } from './groups.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 
@@ -69,7 +70,15 @@ export async function loadBoard(
       )
     )
   }
-  return { items, failures, loadedAt: Date.now(), avatars: await avatars(names).catch(() => ({})), snoozedHere: [] }
+  return {
+    items,
+    failures,
+    loadedAt: Date.now(),
+    avatars: await avatars(names).catch(() => ({})),
+    snoozedHere: [],
+    bots: names,
+    layout: EMPTY_LAYOUT
+  }
 }
 
 export async function showItem(runner: Runner, number: number): Promise<ItemDetail> {
@@ -246,7 +255,7 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
 }
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
-const fingerprint = (board: Board) => JSON.stringify([board.items, board.failures, board.snoozedHere])
+const fingerprint = (board: Board) => JSON.stringify([board.items, board.failures, board.snoozedHere, board.layout])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
@@ -262,6 +271,7 @@ const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
 const ANSWERS_KEY = 'answers'
 const STATUS_ITEM = 'needs-you'
+const LAYOUT_KEY = 'layout'
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -271,6 +281,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   let known: Map<number, string> | null = null
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
+  async function layout(): Promise<Layout> {
+    return normalizeLayout(await orca.storage.get(LAYOUT_KEY).catch(() => null))
+  }
 
   async function answered(): Promise<Answered> {
     const stored = await orca.storage.get(ANSWERS_KEY).catch(() => null)
@@ -286,7 +299,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const board = withAnswers(withSnoozes(raw, await snoozes(), now), await answered())
+    const board = {
+      ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered()),
+      layout: await layout()
+    }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
@@ -364,6 +380,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       known?.set(number, latestRead?.items.find((item) => item.number === number)?.bot ?? '')
     } else kept[String(number)] = until
     await orca.storage.set(SNOOZES_KEY, kept)
+    return latestRead ? publish(latestRead) : read()
+  })
+  orca.panels.handle('layout.save', async ({ layout: next }) => {
+    await orca.storage.set(LAYOUT_KEY, normalizeLayout(next))
     return latestRead ? publish(latestRead) : read()
   })
   orca.panels.handle('item.show', ({ number }) => showItem(orcaCli, number))

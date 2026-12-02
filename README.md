@@ -17,8 +17,14 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 - **Keyboard.** `J` and `K` move between items, `Enter` sends the recommended reply, the arrows unfold and fold, `R` snoozes until tomorrow, `C` opens the bot's chat, `?` lists the shortcuts.
 - **Linked pull requests.** The pull requests a bot linked to an item show with the state Orca last checked (checks failing, running or passed, draft, merged), each opening on GitHub.
 - **English or French.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in both languages, whatever the panel speaks.
+- **Your own groups of bots.** The first time, a card suggests one group per bot name prefix (`Sales-`, `Mkt-`): one press makes them all, or make your own. **+ New group** names a group in the chip row, then opens a checklist of bots, the likely ones first. Inside a group, press its name to rename it, **+ Add bots** to change who is in it, and the ⋯ menu to move it left or right, put it inside another group or delete it. Drag the chips to reorder them. Every change shows **Undo** for ten seconds. A bot can be in several groups, and deleting a group lifts its nested groups up a level.
+- **Filter by group.** Chips above the mascot strip pick a group, then its nested groups, with a breadcrumb back. Each chip shows its bots' faces the way Orca's sidebar draws a bot group (one face, two on a diagonal, three in a triangle, then +N) and counts what needs you inside it, nested groups included. **Not in a group** collects the other bots.
 
 ![An unfolded item: the bot's question, three proposed replies with the recommended one marked, Send answer, Open chat and Snooze](assets/screenshot-answer.png)
+
+![First run: a card suggests one group per bot name prefix, each with its bots' faces](docs/screenshots/groups-setup.png)
+
+![Inside a group: its nested group, and the ⋯ menu to rename, change bots, move, nest or delete it](docs/screenshots/groups-menu.png)
 
 ## Install
 
@@ -39,7 +45,7 @@ The plugin runs its own code on your machine, as you, which Orca marks as **Full
 - **Your bots.** No plugin API lists bot items, so the worker runs `orca bot list` and `orca bot item list` for each bot, and `orca bot item show` when you unfold an item. Closed and canceled items are left out.
 - **Your answers.** The only thing it ever sends is the answer you press **Send answer** (or the recommended reply) for, through `orca orchestration send` to the bot that owns the item, as a message in the item's chat. The item is read again first, so an answer never lands on a question already settled or answered.
 - **Orca.** `workspace:write` is used only to show a bot's workspace when you press **Open chat**; `agent:read` to read the bots again when an agent's status settles; `notifications:show` for what newly needs you; `settings:own` for the language.
-- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number.
+- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number, and your groups (`layout`).
 
 It never changes, closes or reassigns an item, makes no network call and keeps no analytics.
 
@@ -65,4 +71,4 @@ orca plugin dev watch .
 
 ## License
 
-[MIT](LICENSE). The bundled Preact, htm and Lucide icons keep their own licenses, in `src/vendor`.
+[MIT](LICENSE). Bot Inbox is by [ablause](https://github.com/ablause); the groups build on it. The bundled Preact, htm and Lucide icons keep their own licenses, in `src/vendor`.

@@ -52,6 +52,8 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     failures: [],
     avatars: {},
     snoozedHere: [],
+    bots: [],
+    layout: { groups: [] },
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
   const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
@@ -186,6 +188,8 @@ test('an answered card waits on its bot until the bot asks something else or mov
     failures: [],
     avatars: {},
     snoozedHere: [],
+    bots: [],
+    layout: { groups: [] },
     items: [
       item({ number: 1, questionId: 'e1' }),
       item({ number: 2, questionId: 'e9' }),
