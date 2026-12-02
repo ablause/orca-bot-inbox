@@ -3,11 +3,11 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
-import type { Board, BotItem, FocusRequest, ItemDetail, Layout, LinkedPr } from '../protocol'
+import type { Board, BotItem, BotLive, FocusRequest, ItemDetail, Layout, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
 import { Avatar, Icon } from './icons'
-import { BotPicker, GroupBar, SetupCard, UndoBar } from './groups-ui'
+import { AskingAgents, BotPicker, GroupBar, SetupCard, UndoBar } from './groups-ui'
 import { findGroup } from '../groups'
 import {
   UNGROUPED,
@@ -919,6 +919,16 @@ export function App() {
     }
   }
 
+  async function openWorkspace(workspaceId: string | null): Promise<void> {
+    if (!workspaceId) return setGroupNote(t().panel.chatNotOpened)
+    try {
+      const answer = await orca.plugin.request('workspace.open', { workspaceId })
+      setGroupNote(answer.opened ? null : (answer.reason ?? t().panel.chatNotOpened))
+    } catch (failure) {
+      setGroupNote(failure instanceof Error ? failure.message : String(failure))
+    }
+  }
+
   // layout saves go one after another, each from the board the last one returned
   const saving = useRef<Promise<void>>(Promise.resolve())
   const undoTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -1113,6 +1123,7 @@ export function App() {
     <div class="header">
       <div style="flex:1;min-width:0">
         <p class="headline">${view.headline ?? (view.bot ? strings.nothingFor(view.bot) : strings.nothing)}</p>
+        ${view.orange ? html`<p class="since"><strong class="orange-count">${t().agentsAsking(view.orange)}</strong></p>` : null}
         <p class="since">
           ${fresh.length ? html`<strong class="fresh-count">${strings.unread(fresh.length)}</strong>${view.since ? ' · ' : ''}` : null}${view.since ? (fresh.length ? view.since.charAt(0).toLowerCase() + view.since.slice(1) : view.since) : fresh.length ? null : strings.carryOn}
         </p>
@@ -1192,6 +1203,12 @@ export function App() {
         : null
     }
     ${groupNote ? html`<div class="notice" role="status">${groupNote}</div>` : null}
+    <${AskingAgents}
+      asking=${view.asking}
+      avatars=${board.avatars}
+      now=${Date.now()}
+      onOpen=${(live: BotLive) => openWorkspace(live.workspaceId)}
+    />
     ${
       board.failures.length
         ? html`<div class="notice" role="status">

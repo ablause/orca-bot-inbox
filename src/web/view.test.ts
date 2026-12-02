@@ -10,6 +10,7 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}): Board => 
   avatars,
   snoozedHere: [],
   bots: [],
+  live: {},
   layout: { groups: [] }
 })
 const chosen = { bot: null, open: DEFAULT_OPEN, uncapped: [] }
@@ -185,10 +186,22 @@ test('the English header counts with plurals, and the folds and snoozes read in 
   })
 })
 
-test('a group narrows items and bots to its bots and its nested groups, and offers its children', () => {
+test('a group narrows items, bots and asking agents to its bots and its nested groups, and offers its children', () => {
+  const live = (bot: string, asking: number, since: number) => ({
+    bot,
+    state: asking ? ('asking' as const) : ('working' as const),
+    asking,
+    agents: ['claude'],
+    since,
+    workspaceId: `folder:${bot}`
+  })
   const grouped: Board = {
     ...sample,
     bots: ['Release Manager', 'DevEx Engineer', 'Bot Father'],
+    live: {
+      'Release Manager': live('Release Manager', 1, NOW - 5_000),
+      'Bot Father': live('Bot Father', 2, NOW - 60_000)
+    },
     layout: {
       groups: [
         { id: 'ship', name: 'Ship', parent: null, bots: ['Release Manager'] },
@@ -198,13 +211,22 @@ test('a group narrows items and bots to its bots and its nested groups, and offe
   }
   const top = buildView(grouped, chosen)
   assert.deepEqual(top.groupBar.chips, [
-    { id: 'ship', name: 'Ship', red: 3 },
-    { id: '__ungrouped', name: 'Hors groupe', red: 0 }
+    { id: 'ship', name: 'Ship', red: 3, orange: 1 },
+    { id: '__ungrouped', name: 'Hors groupe', red: 0, orange: 2 }
   ])
+  assert.deepEqual(
+    top.asking.map((l) => l.bot),
+    ['Bot Father', 'Release Manager']
+  )
+  assert.equal(top.orange, 3)
   const ship = buildView(grouped, { ...chosen, group: 'ship' })
   assert.deepEqual(
     ship.bots.map((b) => b.name),
     ['Release Manager', 'DevEx Engineer']
+  )
+  assert.deepEqual(
+    ship.asking.map((l) => l.bot),
+    ['Release Manager']
   )
   assert.deepEqual(ship.groupBar.path, [{ id: 'ship', name: 'Ship' }])
   assert.deepEqual(

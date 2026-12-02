@@ -13,6 +13,7 @@ export const STYLES = `
   --ring: var(--orca-ring, #a1a1a1);
   --destructive: var(--orca-destructive, #ff6568);
   --needs: #ef4444;
+  --asking: #f59e0b;
   --progress: #eab308;
   --waiting: #8b93a7;
   --success: #22c55e;
@@ -20,7 +21,7 @@ export const STYLES = `
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #dc2626; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; color-scheme: light; }
+:root.light { --needs: #dc2626; --asking: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -220,7 +221,7 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .pr:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pr .muted { font-size: 11px; }
 
-/* groups: a breadcrumb, then the groups to pick next, each with a red count of the items that ask you */
+/* groups: a breadcrumb, then the groups to pick next, each with red (items) and orange (agents) counts */
 .groups { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 11.5px; }
 .crumb { padding: 2px 6px; border: 0; border-radius: 5px; background: none; color: var(--muted-fg); cursor: pointer; }
@@ -232,7 +233,21 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .group-chip:hover { background: var(--hover); }
 .n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; }
 .n.red { background: var(--needs); color: #fff; }
-.crumb:focus-visible, .group-chip:focus-visible, .text-button:focus-visible, .org-name:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.n.orange { background: var(--asking); color: #1c1200; }
+.dot.orange { background: var(--asking); }
+.orange-count { color: var(--asking); font-weight: 600; }
+.crumb:focus-visible, .group-chip:focus-visible, .agent-row:focus-visible, .text-button:focus-visible, .org-name:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+/* agents waiting on you */
+.asking { display: flex; flex-direction: column; gap: 2px; }
+.asking-head { display: flex; align-items: center; gap: 7px; padding: 4px 6px; font-size: 12px; font-weight: 600; }
+.asking ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.agent-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 7px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+.agent-row { box-shadow: inset 2px 0 0 var(--asking); }
+.agent-row:hover { background: var(--hover); }
+.agent-text { display: flex; flex-direction: column; min-width: 0; font-size: 11.5px; }
+.agent-text strong { font-size: 12px; font-weight: 600; }
+.agent-row .age { font-size: 11px; white-space: nowrap; }
 
 /* a group's icon: its bots' faces, as Orca's left sidebar draws a bot group */
 .faces { position: relative; flex: none; display: inline-block; }

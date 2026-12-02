@@ -53,6 +53,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     avatars: {},
     snoozedHere: [],
     bots: [],
+    live: {},
     layout: { groups: [] },
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
@@ -91,6 +92,10 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
     tooltip: "Bot Inbox : 2 cartes t'attendent chez 2 bots"
   })
   assert.equal(attentionLine([]).tone, 'neutral')
+  // agents waiting on you add to the count, and the tooltip says so
+  const asked = attentionLine([a], [], 2)
+  assert.equal(asked.text, 'Bots 3')
+  assert.match(asked.tooltip, /2 agents t'attendent/)
 })
 
 test('an unreadable bot keeps its items known, so its answer is no flood, and the count says it is a floor', async () => {
@@ -189,6 +194,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     avatars: {},
     snoozedHere: [],
     bots: [],
+    live: {},
     layout: { groups: [] },
     items: [
       item({ number: 1, questionId: 'e1' }),

@@ -3,7 +3,7 @@ import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenL
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, ItemStatus, LinkedPr } from '../protocol'
+import type { Board, BotItem, BotLive, ItemStatus, LinkedPr } from '../protocol'
 import { botsIn, childGroups, findGroup, groupPath, needsOf } from '../groups'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
@@ -38,7 +38,7 @@ export type GroupView = {
   canCollapse: boolean
 }
 
-export type GroupChip = { id: string; name: string; red: number }
+export type GroupChip = { id: string; name: string; red: number; orange: number }
 
 export type GroupBar = {
   /** The groups from the top level down to the chosen one. */
@@ -50,6 +50,9 @@ export type GroupBar = {
 export type View = {
   group: string | null
   groupBar: GroupBar
+  /** Agents waiting on you in what is shown, in orange. */
+  asking: BotLive[]
+  orange: number
   headline: string | null
   since: string | null
   bots: BotChip[]
@@ -87,7 +90,7 @@ function groupBar(board: Board, group: string | null): GroupBar {
   const chip = (id: string, name: string, bots: string[]): GroupChip => ({
     id,
     name,
-    ...needsOf(bots, board.items, away)
+    ...needsOf(bots, board.items, board.live, away)
   })
   if (group === UNGROUPED) return { path: [{ id: UNGROUPED, name: t().panel.groups.ungrouped }], chips: [] }
   const chips = childGroups(layout, group).map((g) => chip(g.id, g.name, botsIn(layout, g.id)))
@@ -112,6 +115,9 @@ export function buildView(board: Board, chosen: Choices): View {
     board.items.filter((item) => scope === null || scope.has(item.bot)),
     { bot }
   )
+  const asking = Object.values(board.live)
+    .filter((live) => live.asking > 0 && (scope === null || scope.has(live.bot)) && (bot === null || live.bot === bot))
+    .sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const snoozed = filtered
     .filter((item) => isSnoozed(item, now))
@@ -140,6 +146,8 @@ export function buildView(board: Board, chosen: Choices): View {
   return {
     group,
     groupBar: groupBar(board, group),
+    asking,
+    orange: asking.reduce((sum, live) => sum + live.asking, 0),
     headline:
       count === 0
         ? null
@@ -155,7 +163,7 @@ export function buildView(board: Board, chosen: Choices): View {
     bots,
     bot,
     groups,
-    empty: groups.length ? null : board.items.length ? 'filtered' : 'none'
+    empty: groups.length || asking.length ? null : board.items.length ? 'filtered' : 'none'
   }
 }
 

@@ -1,6 +1,6 @@
-// The person's own groups of bots, with no DOM and no Orca calls: the
+// The person's own groups of bots, and each bot's live agent status, with no DOM and no Orca calls: the
 // worker and the panel both read it, and tests run it in Node. Bots are keyed by name, as items are.
-import type { BotItem, Group, Layout } from './protocol'
+import type { BotItem, BotLive, Group, Layout, LiveState } from './protocol'
 
 export const EMPTY_LAYOUT: Layout = { groups: [] }
 
@@ -165,16 +165,79 @@ export function setMember(layout: Layout, bot: string, groupId: string, on: bool
   }
 }
 
+// ---------------------------------------------------------------- live status
+
+type AgentRow = {
+  agent: string | null
+  state: 'working' | 'blocked' | 'waiting' | 'done'
+  stateStartedAt: number
+}
+type WorkspaceRow = {
+  id: string
+  kind: string
+  name: string
+  path: string
+  status?: { state?: string; unread?: boolean } | undefined
+}
+
+const BOTS_DIR = '/.orca/bots/'
+export const isBotsFolder = (path: string) => path.replaceAll('\\', '/').includes(BOTS_DIR)
+
+/** A bot's live state from its home, the folder workspace under ~/.orca/bots named after it. */
+export function liveOf(bot: string, workspace: WorkspaceRow | undefined, agents: readonly AgentRow[]): BotLive {
+  if (!workspace)
+    return {
+      bot,
+      state: 'off',
+      asking: 0,
+      agents: [],
+      since: null,
+      workspaceId: null
+    }
+  const asking = agents.filter((a) => a.state === 'blocked' || a.state === 'waiting')
+  const working = agents.filter((a) => a.state === 'working')
+  const count = asking.length || (workspace.status?.state === 'permission' ? 1 : 0)
+  let state: LiveState = 'off'
+  let pick: readonly AgentRow[] = []
+  if (count) [state, pick] = ['asking', asking]
+  else if (working.length) [state, pick] = ['working', working]
+  else if (agents.length) [state, pick] = ['done', agents]
+  const times = pick.map((a) => a.stateStartedAt)
+  return {
+    bot,
+    state,
+    asking: count,
+    agents: [...new Set(pick.map((a) => a.agent ?? 'agent'))],
+    since: times.length ? (state === 'done' ? Math.max(...times) : Math.min(...times)) : null,
+    workspaceId: workspace.id
+  }
+}
+
+/** Each bot's home: the folder workspace under ~/.orca/bots named after it. */
+export function splitWorkspaces(
+  bots: readonly string[],
+  rows: readonly WorkspaceRow[]
+): { homes: Map<string, WorkspaceRow> } {
+  const names = new Set(bots)
+  const homes = new Map<string, WorkspaceRow>()
+  for (const row of rows) {
+    if (row.kind !== 'folder' || !isBotsFolder(row.path)) continue
+    if (names.has(row.name) && !homes.has(row.name)) homes.set(row.name, row)
+  }
+  return { homes }
+}
+
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 // ---------------------------------------------------------------- counts
 
-/** Red: items that ask you. Each bot once, whatever its groups. */
-export type Needs = { red: number }
+/** Red: items that ask you. Orange: agents waiting on you. Each bot once, whatever its groups. */
+export type Needs = { red: number; orange: number }
 
 export function needsOf(
   bots: readonly string[] | null,
   items: readonly BotItem[],
+  live: Readonly<Record<string, BotLive>>,
   isAway: (item: BotItem) => boolean
 ): Needs {
   const inScope =
@@ -185,7 +248,10 @@ export function needsOf(
             set.has(bot)
         )(new Set(bots))
   const red = items.filter((i) => inScope(i.bot) && i.status === 'needs_you' && !isAway(i)).length
-  return { red }
+  const orange = Object.values(live)
+    .filter((l) => inScope(l.bot))
+    .reduce((sum, l) => sum + l.asking, 0)
+  return { red, orange }
 }
 
 // ---------------------------------------------------------------- first run and suggestions

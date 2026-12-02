@@ -63,6 +63,22 @@ export type ItemDetail = {
   history: { at: number; who: 'owner' | 'bot'; text: string }[]
 }
 
+/** working: an agent runs; asking: an agent waits on you (orange); done: agents idle; off: none. */
+export type LiveState = 'working' | 'asking' | 'done' | 'off'
+
+/** A bot's agents as its home workspace shows them now. */
+export type BotLive = {
+  bot: string
+  state: LiveState
+  /** Agents waiting on you; each counts toward what needs you, in orange. */
+  asking: number
+  /** The agent kinds behind the state, such as claude or codex. */
+  agents: string[]
+  since: number | null
+  /** The bot's home, which Open chat shows. */
+  workspaceId: string | null
+}
+
 /** One of the person's own groups; its place in `Layout.groups` is the person's order among its siblings. */
 export type Group = {
   id: string
@@ -84,6 +100,8 @@ export type Board = {
   snoozedHere: number[]
   /** Every bot on this computer, by name, including those with no open item. */
   bots: string[]
+  /** Each bot's live agent state, by bot name; empty when Orca's workspaces cannot be read. */
+  live: Record<string, BotLive>
   layout: Layout
 }
 
@@ -106,6 +124,8 @@ declare module 'orca' {
     'item.snooze': { input: { number: number; until: number | null }; output: Board }
     /** Stores the person's groups and answers the board with them. */
     'layout.save': { input: { layout: Layout }; output: Board }
+    /** Shows a workspace in Orca: a bot's home. */
+    'workspace.open': { input: { workspaceId: string }; output: { opened: boolean; reason?: string } }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

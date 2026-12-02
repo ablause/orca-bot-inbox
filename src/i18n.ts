@@ -121,6 +121,7 @@ const en = {
   tooltipNothing: (missing: string) => `Bot Inbox: nothing needs you${missing}`,
   tooltipWaiting: (cards: string, bots: string, missing: string) => `Bot Inbox: ${cards}${bots}${missing}`,
   tooltipFailed: (reason: string) => `Bot Inbox: could not read the bots (${reason})`,
+  agentsAsking: (count: number) => `${count} ${plural(count, 'agent', 'agents')} waiting on you`,
   notifyOne: (bot: string) => `${bot} needs you`,
   notifyMany: (count: number) => `${count} new items need you`,
 
@@ -212,8 +213,11 @@ const en = {
     groups: {
       label: 'Filter by group',
       all: 'All bots',
-      chipTitle: (name: string, red: number) => `${name}: ${red} ${plural(red, 'item asks', 'items ask')} you`,
+      chipTitle: (name: string, red: number, orange: number) =>
+        `${name}: ${red} ${plural(red, 'item asks', 'items ask')} you, ${orange} ${plural(orange, 'agent', 'agents')} waiting`,
       ungrouped: 'Not in a group',
+      asking: 'Agents waiting on you',
+      askingLine: (agents: string, bot: string) => `${agents} in ${bot}'s chat`,
       setupTitle: 'Group your bots',
       setupSuggested: 'Groups found in your chats and bot names:',
       setupNone: 'Put bots that work together in a group, to see what needs you team by team.',
@@ -352,6 +356,7 @@ const fr: Strings = {
   tooltipNothing: (missing) => `Bot Inbox : rien ne t'attend${missing}`,
   tooltipWaiting: (cards, bots, missing) => `Bot Inbox : ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `Bot Inbox : lecture impossible (${reason})`,
+  agentsAsking: (count) => `${count} ${count > 1 ? "agents t'attendent" : "agent t'attend"}`,
   notifyOne: (bot) => `${bot} a besoin de toi`,
   notifyMany: (count) => `${count} nouvelles cartes t'attendent`,
 
@@ -437,8 +442,11 @@ const fr: Strings = {
     groups: {
       label: 'Filtrer par groupe',
       all: 'Tous les bots',
-      chipTitle: (name, red) => `${name} : ${red} demande${red > 1 ? 's' : ''}`,
+      chipTitle: (name, red, orange) =>
+        `${name} : ${red} demande${red > 1 ? 's' : ''}, ${orange} agent${orange > 1 ? 's' : ''} en attente`,
       ungrouped: 'Hors groupe',
+      asking: "Agents qui t'attendent",
+      askingLine: (agents, bot) => `${agents} dans le chat de ${bot}`,
       setupTitle: 'Regroupe tes bots',
       setupSuggested: 'Groupes trouvés dans tes chats et les noms des bots :',
       setupNone: "Mets ensemble les bots qui travaillent ensemble, pour voir ce qui t'attend équipe par équipe.",

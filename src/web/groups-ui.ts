@@ -24,7 +24,8 @@ import {
   suggestLayout
 } from '../groups'
 import { t } from '../i18n'
-import type { Board, Group, Layout } from '../protocol'
+import { ageLabel } from '../items'
+import type { Board, BotLive, Group, Layout } from '../protocol'
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { Icon } from './icons'
 import { UNGROUPED, ungroupedBots, type View } from './view'
@@ -415,7 +416,7 @@ export function GroupBar({
                 key=${chip.id}
                 class=${`group-chip${over === chip.id ? ' over' : ''}${dragging === chip.id ? ' dragging' : ''}${real ? '' : ' loose'}`}
                 draggable=${real ? 'true' : 'false'}
-                title=${`${strings.chipTitle(chip.name, chip.red)}${real ? `\n${strings.drag}` : ''}`}
+                title=${`${strings.chipTitle(chip.name, chip.red, chip.orange)}${real ? `\n${strings.drag}` : ''}`}
                 onClick=${() => onPick(chip.id)}
                 onDragStart=${(event: DragEvent) => {
                   if (!real) return event.preventDefault()
@@ -429,6 +430,7 @@ export function GroupBar({
                 <${GroupFaces} bots=${membersOf(board, chip.id)} avatars=${board.avatars} slot=${18} />
                 <span class="clamp1">${chip.name}</span>
                 ${chip.red ? html`<span class="n red" aria-hidden="true">${chip.red}</span>` : null}
+                ${chip.orange ? html`<span class="n orange" aria-hidden="true">${chip.orange}</span>` : null}
               </button>`
             })}
             ${
@@ -510,4 +512,45 @@ export function UndoBar({ label, onUndo }: { label: string; onUndo: () => void }
     <span class="clamp1">${label}</span>
     <button class="text-button" onClick=${onUndo}>${t().panel.groups.undo}</button>
   </div>`
+}
+
+// ---------------------------------------------------------------- agents waiting on you
+
+/** Agents waiting on the person, oldest first: the orange part of what needs them. */
+export function AskingAgents({
+  asking,
+  avatars,
+  now,
+  onOpen
+}: {
+  asking: BotLive[]
+  avatars: Board['avatars']
+  now: number
+  onOpen: (live: BotLive) => void
+}) {
+  const strings = t().panel.groups
+  if (!asking.length) return null
+  const total = asking.reduce((sum, live) => sum + live.asking, 0)
+  return html`<section class="asking" aria-label=${strings.asking}>
+    <div class="asking-head">
+      <span class="dot orange" aria-hidden="true"></span>
+      <span>${strings.asking}</span>
+      <span class="muted tabular">${total}</span>
+    </div>
+    <ul>
+      ${asking.map(
+        (live) =>
+          html`<li>
+            <button class="agent-row" onClick=${() => onOpen(live)} title=${t().panel.openChatOf(live.bot)}>
+              <${GroupFaces} bots=${[live.bot]} avatars=${avatars} slot=${22} />
+              <span class="agent-text">
+                <span class="clamp1"><strong>${live.bot}</strong></span>
+                <span class="muted clamp1">${strings.askingLine(live.agents.join(', ') || 'agent', live.bot)}</span>
+              </span>
+              ${live.since ? html`<span class="age muted">${ageLabel(live.since, now)}</span>` : null}
+            </button>
+          </li>`
+      )}
+    </ul>
+  </section>`
 }

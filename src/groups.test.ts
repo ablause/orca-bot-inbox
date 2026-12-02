@@ -7,6 +7,7 @@ import {
   faceMask,
   flattenGroups,
   groupFaces,
+  liveOf,
   moveBefore,
   moveBy,
   needsOf,
@@ -14,6 +15,7 @@ import {
   pickerOrder,
   setMember,
   setParent,
+  splitWorkspaces,
   suggestLayout
 } from './groups'
 import type { Layout } from './protocol'
@@ -96,23 +98,66 @@ test('nesting never makes a loop; deleting lifts the nested groups to the parent
   assert.deepEqual(setMember(base, 'Sales-Lead', 'sales', false).groups[0]?.bots, ['Sales-Deals'])
 })
 
-test('red counts items that ask you, each bot once', () => {
+const home = (name: string, state?: string) => ({
+  id: `folder:${name}`,
+  kind: 'folder',
+  name,
+  path: `/home/me/.orca/bots/${name}`,
+  status: state ? { state } : undefined
+})
+
+test('an agent waiting on you wins over one working; a permission prompt counts as one asking', () => {
+  const agents = [
+    { agent: 'claude', state: 'working' as const, stateStartedAt: NOW - 5_000 },
+    { agent: 'codex', state: 'blocked' as const, stateStartedAt: NOW - 60_000 }
+  ]
+  assert.deepEqual(liveOf('Sales-Lead', home('Sales-Lead'), agents), {
+    bot: 'Sales-Lead',
+    state: 'asking',
+    asking: 1,
+    agents: ['codex'],
+    since: NOW - 60_000,
+    workspaceId: 'folder:Sales-Lead'
+  })
+  assert.equal(liveOf('Sales-Lead', home('Sales-Lead'), agents.slice(0, 1)).state, 'working')
+  assert.equal(liveOf('Sales-Lead', home('Sales-Lead', 'permission'), []).asking, 1)
+  assert.equal(liveOf('Sales-Lead', undefined, agents).state, 'off')
+})
+
+test('a bots-folder workspace named after a bot is its home', () => {
+  const { homes } = splitWorkspaces(
+    ['Sales-Lead'],
+    [
+      home('Sales-Lead'),
+      { ...home('Sales-Team'), status: { unread: true } },
+      { id: 'wt', kind: 'worktree', name: 'Sales-Lead', path: '/repo' }
+    ]
+  )
+  assert.deepEqual([...homes.keys()], ['Sales-Lead'])
+})
+
+test('red counts items that ask you, orange the agents waiting on you, each bot once', () => {
   const items = [
     item({ number: 1, bot: 'Sales-Deals' }),
     item({ number: 2, bot: 'Mkt-Lead' }),
     item({ number: 3, bot: 'Sales-Deals', status: 'waiting' })
   ]
+  const live = {
+    'Sales-Deals': liveOf('Sales-Deals', home('Sales-Deals'), [
+      { agent: 'claude', state: 'waiting', stateStartedAt: NOW }
+    ])
+  }
   assert.deepEqual(
-    needsOf(botsIn(base, 'mkt'), items, () => false),
-    { red: 2 }
+    needsOf(botsIn(base, 'mkt'), items, live, () => false),
+    { red: 2, orange: 1 }
   )
   assert.deepEqual(
-    needsOf(botsIn(base, 'me'), items, () => false),
-    { red: 0 }
+    needsOf(botsIn(base, 'me'), items, live, () => false),
+    { red: 0, orange: 0 }
   )
   assert.deepEqual(
-    needsOf(null, items, (i) => i.number === 1),
-    { red: 1 }
+    needsOf(null, items, live, (i) => i.number === 1),
+    { red: 1, orange: 1 }
   )
 })
 

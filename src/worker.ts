@@ -5,8 +5,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotItem, ItemDetail, Layout } from './protocol.ts'
-import { EMPTY_LAYOUT, normalizeLayout } from './groups.ts'
+import type { Board, BotItem, BotLive, ItemDetail, Layout } from './protocol.ts'
+import { EMPTY_LAYOUT, liveOf, normalizeLayout, splitWorkspaces } from './groups.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 
@@ -77,6 +77,7 @@ export async function loadBoard(
     avatars: await avatars(names).catch(() => ({})),
     snoozedHere: [],
     bots: names,
+    live: {},
     layout: EMPTY_LAYOUT
   }
 }
@@ -202,7 +203,8 @@ export function waitingOnYou(board: Board, now: number): BotItem[] {
 /** The status bar item: a count you can read at a glance, coloured only when something waits. */
 export function attentionLine(
   waiting: readonly BotItem[],
-  unread: readonly string[] = []
+  unread: readonly string[] = [],
+  asking = 0
 ): {
   text: string
   tone: 'neutral' | 'warning'
@@ -212,11 +214,15 @@ export function attentionLine(
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
   const missing = unread.length ? `\n${t().unreadable(unread)}` : ''
-  if (!waiting.length) return { text: `Bots 0${partial}`, tone: 'neutral', tooltip: t().tooltipNothing(missing) }
+  const agents = asking ? `\n${t().agentsAsking(asking)}` : ''
+  if (!waiting.length && !asking)
+    return { text: `Bots 0${partial}`, tone: 'neutral', tooltip: t().tooltipNothing(missing) }
   return {
-    text: `Bots ${waiting.length}${partial}`,
+    text: `Bots ${waiting.length + asking}${partial}`,
     tone: 'warning',
-    tooltip: t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', missing)
+    tooltip: waiting.length
+      ? t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', missing) + agents
+      : `${t().agentsAsking(asking)}${missing}`
   }
 }
 
@@ -255,7 +261,8 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
 }
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
-const fingerprint = (board: Board) => JSON.stringify([board.items, board.failures, board.snoozedHere, board.layout])
+const fingerprint = (board: Board) =>
+  JSON.stringify([board.items, board.failures, board.snoozedHere, board.live, board.layout])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
@@ -272,6 +279,8 @@ const SNOOZES_KEY = 'snoozes'
 const ANSWERS_KEY = 'answers'
 const STATUS_ITEM = 'needs-you'
 const LAYOUT_KEY = 'layout'
+/** Agent states arrive in bursts too, but orange should show fast: a short settle for them. */
+const LIVE_SETTLE_MS = 600
 
 export default function activate(orca: OrcaWorkerApi): void {
   let latest: Board | null = null
@@ -281,6 +290,31 @@ export default function activate(orca: OrcaWorkerApi): void {
   let known: Map<number, string> | null = null
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
+  let live: { live: Record<string, BotLive> } = { live: {} }
+
+  /** Each bot's home under ~/.orca/bots and its agents; nothing when unreadable. */
+  async function readLive(bots: readonly string[]): Promise<void> {
+    try {
+      const { workspaces } = await orca.host.call('workspace.list', { includeStatus: true })
+      const { homes } = splitWorkspaces(bots, workspaces)
+      const entries = await Promise.all(
+        bots.map(async (bot) => {
+          const home = homes.get(bot)
+          const agents = home
+            ? await orca.host
+                .call('agents.list', { workspaceId: home.id })
+                .then((r) => r.agents)
+                .catch(() => [])
+            : []
+          return [bot, liveOf(bot, home, agents)] as const
+        })
+      )
+      live = { live: Object.fromEntries(entries) }
+    } catch (error) {
+      orca.log(`live status failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   async function layout(): Promise<Layout> {
     return normalizeLayout(await orca.storage.get(LAYOUT_KEY).catch(() => null))
   }
@@ -301,13 +335,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     latestRead = raw
     const board = {
       ...withAnswers(withSnoozes(raw, await snoozes(), now), await answered()),
+      ...live,
       layout: await layout()
     }
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
+    const asking = Object.values(board.live).reduce((sum, bot) => sum + bot.asking, 0)
     await orca.host
-      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread) })
+      .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread, asking) })
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
@@ -322,6 +358,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function read(): Promise<Board> {
     inFlight ??= loadBoard()
+      .then(async (raw) => {
+        await readLive(raw.bots)
+        return raw
+      })
       .then(publish)
       .finally(() => {
         inFlight = null
@@ -348,9 +388,19 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   setInterval(() => void read().catch(log), POLL_MS)
   let settle: ReturnType<typeof setTimeout> | undefined
+  let liveSettle: ReturnType<typeof setTimeout> | undefined
   orca.events.on('agent.status.changed', () => {
     clearTimeout(settle)
     settle = setTimeout(() => void read().catch(log), SETTLE_MS)
+    // the agents alone are cheap to read: orange shows before the items are read again
+    clearTimeout(liveSettle)
+    liveSettle = setTimeout(() => {
+      const raw = latestRead
+      if (raw && !inFlight)
+        void readLive(raw.bots)
+          .then(() => publish(raw))
+          .catch(log)
+    }, LIVE_SETTLE_MS)
   })
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
@@ -385,6 +435,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('layout.save', async ({ layout: next }) => {
     await orca.storage.set(LAYOUT_KEY, normalizeLayout(next))
     return latestRead ? publish(latestRead) : read()
+  })
+  orca.panels.handle('workspace.open', async ({ workspaceId }) => {
+    try {
+      await orca.host.call('workspace.open', { workspaceId })
+      return { opened: true }
+    } catch (error) {
+      return { opened: false, reason: error instanceof Error ? error.message : String(error) }
+    }
   })
   orca.panels.handle('item.show', ({ number }) => showItem(orcaCli, number))
   orca.panels.handle('chat.open', ({ chatId }) =>
