@@ -111,6 +111,8 @@ export type Board = {
   layout: Layout
 }
 
+import type { BotChat } from './chat'
+
 declare module 'orca' {
   interface PluginRequests {
     /** Every open item of every bot on this computer, read through the `orca` CLI. */
@@ -118,7 +120,7 @@ declare module 'orca' {
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number }; output: ItemDetail }
     /** Shows the bot's workspace holding this chat, where the person answers. */
-    'chat.open': { input: { chatId: string }; output: { opened: boolean; reason?: string } }
+    'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
@@ -130,6 +132,10 @@ declare module 'orca' {
     'item.snooze': { input: { number: number; until: number | null }; output: Board }
     /** Stores the person's groups and answers the board with them. */
     'layout.save': { input: { layout: Layout }; output: Board }
+    /** A bot's own chat, its latest lines, read with `orca agent read`. */
+    'chat.read': { input: { bot: string }; output: BotChat }
+    /** Sends the person's message into a chat with `orca agent send`, as a message typed there. */
+    'chat.send': { input: { chatId: string; text: string }; output: { sent: boolean; reason?: string } }
     /** Shows a workspace in Orca: a bot's home, or a group chat. */
     'workspace.open': { input: { workspaceId: string }; output: { opened: boolean; reason?: string } }
   }

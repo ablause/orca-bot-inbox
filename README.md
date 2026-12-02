@@ -23,6 +23,7 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 - **Filters, kept per view.** Under the mascot strip: a search on item titles (every word, any case or accent, or an item number), and **Filter**, which opens chips for the item status (Needs you, In progress, Waiting, Planned) and the bot's agent state (Working, Waiting on you, Done). Filters combine with the picked bot, and each chip counts what it would show with the other filters kept. **Clear filters** resets them, beside how many items show of how many. Each view, All or a group, keeps its own filter.
 - **Group chats.** A group can link its Orca group chat, a folder workspace under `~/.orca/bots/` that belongs to no bot: from the ⋯ menu, or matched by name when the first-run card makes the groups. The group page shows the chat, whether it has new messages, and **Open**. Writing in it stays in Orca, where you @mention the group's bots: no plugin or CLI call posts into a bot group chat yet.
 - **Bolder small controls.** The group's ⋯ menu is a bordered button, and the small text controls (Open, Add bots, New group, Show more, the rename pencil) use a colour close to the text instead of the grey of labels, at 7.7:1 contrast or more on the Dark, Light and Parchment themes.
+- **Chat with a bot.** Pick a bot's mascot to see its chat above its items: what you wrote, its replies, mail from other bots (folded, named by bot), and its tool runs as one line. The box under it sends a message, or a `/command` as typed, into that chat with `orca agent send`, so it arrives as a message you typed there. **About** ties the message to one of the bot's items, and each item has **Message <bot>** to start one about it. The chat is read again every few seconds while the bot works, and for two minutes after you send.
 
 ![An unfolded item: the bot's question, three proposed replies with the recommended one marked, Send answer, Open chat and Snooze](assets/screenshot-answer.png)
 
@@ -35,6 +36,8 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 ![The filter bar: a title search, status and agent-state chips with their counts, and Clear filters](docs/screenshots/filters.png)
 
 ![A group page: its linked group chat with Open, the bordered ⋯ button and Add bots](docs/screenshots/group-chat.png)
+
+![A bot's chat above its items: a message, its reply, mail from another bot folded, and a message about one item](docs/screenshots/bot-chat.png)
 
 ## Install
 
@@ -52,8 +55,8 @@ Orca shows what the plugin may do and asks you to approve it. The panel appears 
 
 The plugin runs its own code on your machine, as you, which Orca marks as **Full access**: its worker is a Node process so it can run the `orca` CLI and read the bots' mascots from disk. Here is what that code does with it.
 
-- **Your bots.** No plugin API lists bot items, so the worker runs `orca bot list` and `orca bot item list` for each bot, and `orca bot item show` when you unfold an item. Closed and canceled items are left out.
-- **Your answers.** The only thing it ever sends is the answer you press **Send answer** (or the recommended reply) for, through `orca orchestration send` to the bot that owns the item, as a message in the item's chat. The item is read again first, so an answer never lands on a question already settled or answered.
+- **Your bots.** No plugin API lists bot items, so the worker runs `orca bot list` and `orca bot item list` for each bot, and `orca bot item show` when you unfold an item. Closed and canceled items are left out. It runs `orca agent list` to find a bot's chat and `orca agent read` to show it.
+- **Your answers and messages.** It sends only what you press **Send answer** (or the recommended reply) or **Send** for. An answer is typed with `orca agent send` into the item's own chat, or the bot's own chat when the item lives in a group chat; a bot with no chat Orca lists gets it through `orca orchestration send`. The item is read again first, so an answer never lands on a question already settled or answered. A message from the chat box goes with `orca agent send` into the bot's chat.
 - **Orca.** `workspace:read` finds each bot's home workspace and reads its agents' status; `workspace:write` is used only to show a workspace when you press **Open chat**, **Open** on a group chat or an agent waiting on you; `agent:read` to read the bots again when an agent's status settles; `notifications:show` for what newly needs you; `settings:own` for the language.
 - **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number, and your groups (`layout`) and each view's filter (`filters`).
 
@@ -83,4 +86,4 @@ orca plugin dev watch .
 
 ## License
 
-[MIT](LICENSE). Bot Inbox is by [ablause](https://github.com/ablause); the groups, agent status, filters and group chats build on it. The bundled Preact, htm and Lucide icons keep their own licenses, in `src/vendor`.
+[MIT](LICENSE). Bot Inbox is by [ablause](https://github.com/ablause); the groups, agent status, filters and chats build on it. The bundled Preact, htm and Lucide icons keep their own licenses, in `src/vendor`.

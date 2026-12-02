@@ -9,6 +9,7 @@ import type { Board, BotItem, BotLive, GroupChat, ItemDetail, Layout } from './p
 import { EMPTY_LAYOUT, liveOf, normalizeLayout, splitWorkspaces } from './groups.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
+import { type AgentRow, answerChatId, type BotChat, botChatId, chatLines, MAX_MESSAGE, sessionNames } from './chat.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
 const PAGE = 100
@@ -100,28 +101,43 @@ export function answerBody(number: number, title: string, answers: readonly Answ
 }
 
 /**
- * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
- * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
- * The item is read again first, so an answer never lands on a question already settled.
+ * Sends the person's answer into the bot's chat as a message typed there (`orca agent send`): the
+ * item's own chat, else the bot's. Only a bot with no chat Orca lists gets it as plugin mail. The
+ * item is read again first, so an answer never lands on a question already settled.
  */
 export async function answerItem(
   runner: Runner,
   number: number,
   answers: readonly Answer[],
-  alreadyAnswered: string | null = null
+  alreadyAnswered: string | null = null,
+  homeOf: (bot: string) => string | null = () => null
 ): Promise<{ sent: boolean; reason?: string; question?: string }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
     .filter((answer) => answer.reply)
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
-    item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
+    item?: {
+      status?: unknown
+      title?: unknown
+      owner?: { name?: unknown }
+      question?: { eventId?: unknown } | null
+      chat?: { id?: unknown } | null
+    }
   }>(runner, ['bot', 'item', 'show', String(number)])
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
   if (question && question === alreadyAnswered) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
+  const body = answerBody(number, title, given)
+  const { agents } = await cli<{ agents?: AgentRow[] }>(runner, ['agent', 'list']).catch(() => ({ agents: [] }))
+  const itemChat = typeof item.chat?.id === 'string' ? item.chat.id : null
+  const chatId = answerChatId(agents ?? [], bot, itemChat, homeOf(bot))
+  if (chatId) {
+    await cli(runner, ['agent', 'send', chatId, '--text', body])
+    return { sent: true, question }
+  }
   await cli(runner, [
     'orchestration',
     'send',
@@ -136,7 +152,7 @@ export async function answerItem(
     '--subject',
     t().answerSubject(number),
     '--body',
-    answerBody(number, title, given)
+    body
   ])
   return { sent: true, question }
 }
@@ -147,16 +163,50 @@ type OpenWorkspace = (workspaceId: string) => Promise<unknown>
 export async function openChat(
   runner: Runner,
   open: OpenWorkspace,
-  chatId: string
+  chatId: string,
+  fallback: string | null = null
 ): Promise<{ opened: boolean; reason?: string }> {
   const { agents } = await cli<{ agents?: { orcaSessionId?: unknown; worktreeId?: unknown }[] }>(runner, [
     'agent',
     'list'
   ])
-  const workspaceId = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
-  if (typeof workspaceId !== 'string') return { opened: false, reason: t().chatGone }
+  // a group chat's session is not listed: the bot's home is the next best place
+  const found = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
+  const workspaceId = typeof found === 'string' ? found : fallback
+  if (!workspaceId) return { opened: false, reason: t().chatGone }
   await open(workspaceId)
   return { opened: true }
+}
+
+/** Lines of a bot's chat the panel reads at once. */
+const CHAT_LINES = 40
+
+/** The bot's own chat and its latest lines; no chat when the bot has none open in Orca. */
+export async function readBotChat(runner: Runner, bot: string, homeId: string | null): Promise<BotChat> {
+  const { agents } = await cli<{ agents?: AgentRow[] }>(runner, ['agent', 'list'])
+  const chatId = botChatId(agents ?? [], bot, homeId)
+  if (!chatId) return { bot, chatId: null, state: null, lines: [] }
+  const read = await cli<{ entries?: unknown[]; state?: unknown }>(runner, [
+    'agent',
+    'read',
+    chatId,
+    '--limit',
+    String(CHAT_LINES)
+  ])
+  const state = read.state === 'working' || read.state === 'done' ? read.state : null
+  return { bot, chatId, state, lines: chatLines(read.entries ?? [], sessionNames(agents ?? [])) }
+}
+
+/** The person's message, into the chat as if typed there: a busy chat takes it after its turn. */
+export async function sendToChat(
+  runner: Runner,
+  chatId: string,
+  text: string
+): Promise<{ sent: boolean; reason?: string }> {
+  const message = text.trim().slice(0, MAX_MESSAGE)
+  if (!message) return { sent: false, reason: t().panel.chat.empty }
+  await cli(runner, ['agent', 'send', chatId, '--text', message])
+  return { sent: true }
 }
 
 /** Snoozes kept by this plugin, by item number, with the time each one ends. */
@@ -408,7 +458,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('item.answer', async ({ number, answers }) => {
     const sent = await answered()
-    const result = await answerItem(orcaCli, number, answers, sent[String(number)]?.question ?? null)
+    const result = await answerItem(
+      orcaCli,
+      number,
+      answers,
+      sent[String(number)]?.question ?? null,
+      (bot) => live.live[bot]?.workspaceId ?? null
+    )
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
       const open = new Map((latestRead?.items ?? []).map((item) => [String(item.number), item.questionId]))
@@ -446,9 +502,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
   orca.panels.handle('item.show', ({ number }) => showItem(orcaCli, number))
-  orca.panels.handle('chat.open', ({ chatId }) =>
-    openChat(orcaCli, (workspaceId) => orca.host.call('workspace.open', { workspaceId }), chatId)
+  orca.panels.handle('chat.open', ({ chatId, bot }) =>
+    openChat(
+      orcaCli,
+      (workspaceId) => orca.host.call('workspace.open', { workspaceId }),
+      chatId,
+      bot ? (live.live[bot]?.workspaceId ?? null) : null
+    )
   )
+  orca.panels.handle('chat.read', ({ bot }) => readBotChat(orcaCli, bot, live.live[bot]?.workspaceId ?? null))
+  orca.panels.handle('chat.send', async ({ chatId, text }) => {
+    try {
+      return await sendToChat(orcaCli, chatId, text)
+    } catch (error) {
+      return { sent: false, reason: error instanceof Error ? error.message : String(error) }
+    }
+  })
   orca.panels.handle('item.focus', (request) => {
     orca.panels.post('item.focus', { number: request.number, open: request.open ?? [], unfold: request.unfold })
     return { posted: true }

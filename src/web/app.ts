@@ -5,8 +5,10 @@ import { whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, BotLive, FocusRequest, GroupChat, ItemDetail, Layout, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
-import { parseInline, parseMarkdown, type Inline } from './markdown'
+import { parseInline } from './markdown'
+import { InlineText, Markdown } from './markdown-ui'
 import { Avatar, Icon, StatusRing } from './icons'
+import { BotChatCard } from './chat-ui'
 import { FilterBar } from './filter-ui'
 import { FILTERS_KEY, type ItemFilter, NO_FILTER, readFilters, viewKey } from '../filters'
 import { AskingAgents, BotPicker, ChatSuggestion, GroupBar, GroupChatRow, SetupCard, UndoBar } from './groups-ui'
@@ -78,45 +80,6 @@ type DetailState =
 /** Past this many characters the description folds under "Details", so the decision stays on screen. */
 const LONG_DESCRIPTION = 480
 const HISTORY_SHOWN = 5
-
-function InlineText({ parts }: { parts: Inline[] }) {
-  return parts.map((part) =>
-    part.kind === 'strong'
-      ? html`<strong>${part.text}</strong>`
-      : part.kind === 'em'
-        ? html`<em>${part.text}</em>`
-        : part.kind === 'code'
-          ? html`<code>${part.text}</code>`
-          : part.text
-  )
-}
-
-function Markdown({ source }: { source: string }) {
-  return html`<div class="md">
-    ${parseMarkdown(source).map((block) => {
-      switch (block.kind) {
-        case 'heading':
-          return html`<p class=${`md-h md-h${Math.min(block.level, 3)}`}><${InlineText} parts=${block.inline} /></p>`
-        case 'paragraph':
-          return html`<p><${InlineText} parts=${block.inline} /></p>`
-        case 'quote':
-          return html`<blockquote><${InlineText} parts=${block.inline} /></blockquote>`
-        case 'code':
-          return html`<pre><code>${block.text}</code></pre>`
-        case 'rule':
-          return html`<hr />`
-        case 'list':
-          return block.ordered
-            ? html`<ol>
-                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
-              </ol>`
-            : html`<ul>
-                ${block.items.map((parts) => html`<li><${InlineText} parts=${parts} /></li>`)}
-              </ul>`
-      }
-    })}
-  </div>`
-}
 
 /** A fold with its label and a count, as the groups have: closed until the person opens it. */
 function Fold({
@@ -261,6 +224,7 @@ function Detail({
   item,
   state,
   onOpenChat,
+  onMessage,
   openNote,
   snoozedHere,
   onSnooze,
@@ -269,6 +233,7 @@ function Detail({
   item: BotItem
   state: DetailState | undefined
   onOpenChat: () => void
+  onMessage: () => void
   openNote: string | null
   snoozedHere: boolean
   onSnooze: (until: number | null) => void
@@ -326,7 +291,12 @@ function Detail({
     : null
   // setting aside is for what waits on you: a card the bot holds is not yours to postpone
   const snoozable = item.status === 'needs_you' || isSnoozed(item, now)
-  const actions = html`<div class="actions">${submit}${chat}${sending === 'sent' || !snoozable ? null : later}</div>`
+  const message = html`<button class="quiet" onClick=${onMessage}>
+    <${Icon} name="message" size=${12} /><span>${strings.chat.message(item.bot)}</span>
+  </button>`
+  const actions = html`<div class="actions">
+    ${submit}${message}${chat}${sending === 'sent' || !snoozable ? null : later}
+  </div>`
   const sentNote =
     sending === 'sent'
       ? html`<p class="sent" role="status"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
@@ -500,6 +470,7 @@ function Row({
   selected,
   onToggle,
   onOpenChat,
+  onMessage,
   onSnooze,
   onQuick,
   onUndo
@@ -518,6 +489,7 @@ function Row({
   selected: boolean
   onToggle: () => void
   onOpenChat: () => void
+  onMessage: () => void
   onSnooze: (until: number | null) => void
   onQuick: () => void
   onUndo: () => void
@@ -643,6 +615,7 @@ function Row({
             item=${item}
             state=${detail}
             onOpenChat=${onOpenChat}
+            onMessage=${onMessage}
             openNote=${openNote}
             snoozedHere=${snoozedHere}
             onSnooze=${onSnooze}
@@ -668,6 +641,7 @@ type RowActions = {
   foldsOpen: { number: number; open: FocusRequest['open']; seq: number } | null
   onToggle: (item: BotItem) => void
   onOpenChat: (item: BotItem) => void
+  onMessage: (item: BotItem) => void
   onSnooze: (item: BotItem, until: number | null) => void
 }
 
@@ -714,6 +688,7 @@ function Group({
                     selected=${actions.selected === item.number}
                     onToggle=${() => actions.onToggle(item)}
                     onOpenChat=${() => actions.onOpenChat(item)}
+                    onMessage=${() => actions.onMessage(item)}
                     onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
                     onQuick=${() => actions.onQuick(item)}
                     onUndo=${() => actions.onUndo(item)}
@@ -774,6 +749,9 @@ export function App() {
   const [undo, setUndo] = useState<{ label: string; before: Layout } | null>(null)
   const [setup, setSetup] = useState<'loading' | 'show' | 'hidden'>('loading')
   const [groupNote, setGroupNote] = useState<string | null>(null)
+  // the item a message to the chosen bot is about, and a nudge to put the cursor in its box
+  const [about, setAbout] = useState<number | null>(null)
+  const [chatFocus, setChatFocus] = useState(0)
   const [open, setOpen] = useState<GroupKey[]>(DEFAULT_OPEN)
   const [uncapped, setUncapped] = useState<GroupKey[]>([])
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -914,10 +892,19 @@ export function App() {
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
     try {
-      const answer = await orca.plugin.request('chat.open', { chatId: item.chatId })
+      const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot })
       setOpenNote(answer.opened ? null : { number: item.number, text: answer.reason ?? t().panel.chatNotOpened })
     } catch (failure) {
       setOpenNote({ number: item.number, text: failure instanceof Error ? failure.message : String(failure) })
+    }
+  }
+
+  async function openChatId(chatId: string): Promise<void> {
+    try {
+      const answer = await orca.plugin.request('chat.open', { chatId })
+      setGroupNote(answer.opened ? null : (answer.reason ?? t().panel.chatNotOpened))
+    } catch (failure) {
+      setGroupNote(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -960,8 +947,22 @@ export function App() {
     setSetup('hidden')
     void orca.host.call('storage.set', { key: SETUP_KEY, value: 'done' }).catch(() => undefined)
   }
+  function pickBot(next: string | null): void {
+    setBot(next)
+    setAbout(null)
+  }
+  /** Writes to the item's bot about it: its chat shows above the items, the cursor in its box. */
+  function messageAbout(item: BotItem): void {
+    const away = view !== null && !view.bots.some((chip) => chip.name === item.bot)
+    const key = viewKey(away ? null : group)
+    if (away) setGroup(null)
+    setFilterOf(key, { ...(filters[key] ?? NO_FILTER), bot: item.bot })
+    setAbout(item.number)
+    setChatFocus(Date.now())
+  }
   function pickGroup(next: string | null): void {
     setGroup(next)
+    setAbout(null)
     setPicking(false)
     setCreating(false)
   }
@@ -1193,7 +1194,7 @@ export function App() {
     <${BotStrip}
       bots=${view.bots}
       current=${view.bot}
-      onPick=${setBot}
+      onPick=${pickBot}
       onAdd=${chosen && !picking ? () => setPicking(true) : null}
     />
     <${FilterBar}
@@ -1232,6 +1233,23 @@ export function App() {
       now=${Date.now()}
       onOpen=${(live: BotLive) => openWorkspace(live.workspaceId)}
     />
+    ${
+      view.bot
+        ? html`<${BotChatCard}
+            bot=${view.bot}
+            avatar=${board.avatars[view.bot] ?? null}
+            items=${board.items
+              .filter((item) => item.bot === view.bot)
+              .sort(
+                (a, b) => Number(b.status === 'needs_you') - Number(a.status === 'needs_you') || b.number - a.number
+              )}
+            about=${about}
+            onAbout=${setAbout}
+            focusSeq=${chatFocus}
+            onOpen=${(chatId: string) => void openChatId(chatId)}
+          />`
+        : null
+    }
     ${
       board.failures.length
         ? html`<div class="notice" role="status">
@@ -1282,6 +1300,7 @@ export function App() {
                     selected,
                     onToggle: toggleItem,
                     onOpenChat: openChat,
+                    onMessage: messageAbout,
                     onSnooze: snooze
                   }}
                   onToggle=${() => setOpen((list) => toggle(list, group.status))}
