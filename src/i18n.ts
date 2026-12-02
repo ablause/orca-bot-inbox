@@ -209,7 +209,7 @@ const en = {
     failure: (bot: string, reason: string) => `${bot}: ${reason}`,
     refreshFailed: 'Last refresh failed',
     noneFiltered: 'No items for this filter',
-    pickOther: 'Pick another bot.',
+    pickOther: 'Pick another bot, or clear the filters.',
     groups: {
       label: 'Filter by group',
       all: 'All bots',
@@ -259,6 +259,18 @@ const en = {
         removed: (bot: string, group: string) => `Took ${bot} out of ${group}`
       },
       saveFailed: 'Could not save your groups'
+    },
+    filter: {
+      search: 'Search titles',
+      clearSearch: 'Clear the search',
+      toggle: 'Filter',
+      toggleLabel: (active: number) => (active ? `Filter, ${active} on` : 'Filter'),
+      status: 'Status',
+      agent: 'Agent',
+      states: { working: 'Working', asking: 'Waiting on you', done: 'Done' },
+      option: (label: string, count: number) => `${label}, ${count}`,
+      showing: (shown: number, total: number) => `${shown} of ${total} items`,
+      clear: 'Clear filters'
     },
     keysTitle: 'Keyboard shortcuts',
     keys: {
@@ -438,7 +450,7 @@ const fr: Strings = {
     failure: (bot, reason) => `${bot} : ${reason}`,
     refreshFailed: 'Dernier rafraîchissement en échec',
     noneFiltered: 'Aucune carte pour ce filtre',
-    pickOther: 'Choisis un autre bot ou un autre projet.',
+    pickOther: 'Choisis un autre bot, ou efface les filtres.',
     groups: {
       label: 'Filtrer par groupe',
       all: 'Tous les bots',
@@ -489,6 +501,18 @@ const fr: Strings = {
         removed: (bot, group) => `${bot} retiré de ${group}`
       },
       saveFailed: "Tes groupes n'ont pas pu être enregistrés"
+    },
+    filter: {
+      search: 'Chercher dans les titres',
+      clearSearch: 'Effacer la recherche',
+      toggle: 'Filtrer',
+      toggleLabel: (active) => (active ? `Filtrer, ${active} actif${active > 1 ? 's' : ''}` : 'Filtrer'),
+      status: 'Statut',
+      agent: 'Agent',
+      states: { working: 'Au travail', asking: "T'attend", done: 'Fini' },
+      option: (label, count) => `${label}, ${count}`,
+      showing: (shown, total) => `${shown} sur ${total} cartes`,
+      clear: 'Effacer les filtres'
     },
     keysTitle: 'Raccourcis clavier',
     keys: {

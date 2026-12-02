@@ -6,7 +6,9 @@ import { t } from '../i18n'
 import type { Board, BotItem, BotLive, FocusRequest, ItemDetail, Layout, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
-import { Avatar, Icon } from './icons'
+import { Avatar, Icon, StatusRing } from './icons'
+import { FilterBar } from './filter-ui'
+import { FILTERS_KEY, type ItemFilter, NO_FILTER, readFilters, viewKey } from '../filters'
 import { AskingAgents, BotPicker, GroupBar, SetupCard, UndoBar } from './groups-ui'
 import { findGroup } from '../groups'
 import {
@@ -32,35 +34,6 @@ const RETRY_AFTER_MS = 3_000
 const SETUP_KEY = 'groupsSetup'
 /** How long Undo stays after a change to the groups. */
 const UNDO_LAYOUT_MS = 10_000
-
-/** Linear-style status rings: needs you is a filled amber dot, in progress half full, waiting a quarter, planned dashed. */
-function StatusRing({ status }: { status: GroupKey }) {
-  if (status === 'snoozed')
-    return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--waiting)" stroke-width="1.5" />
-      <path d="M7 4.2V7l1.9 1.2" fill="none" stroke="var(--waiting)" stroke-width="1.3" stroke-linecap="round" />
-    </svg>`
-  const color = {
-    needs_you: 'var(--needs)',
-    in_progress: 'var(--progress)',
-    waiting: 'var(--waiting)',
-    planned: 'var(--waiting)'
-  }[status]
-  return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-    <circle
-      cx="7"
-      cy="7"
-      r="5.5"
-      fill="none"
-      stroke=${color}
-      stroke-width="1.5"
-      stroke-dasharray=${status === 'planned' ? '2 1.6' : 'none'}
-    />
-    ${status === 'needs_you' ? html`<circle cx="7" cy="7" r="2.6" fill=${color} />` : null}
-    ${status === 'in_progress' ? html`<path d="M7 3.5 A3.5 3.5 0 0 1 7 10.5 Z" fill=${color} />` : null}
-    ${status === 'waiting' ? html`<path d="M7 7 L7 3.5 A3.5 3.5 0 0 1 10.5 7 Z" fill=${color} />` : null}
-  </svg>`
-}
 
 function BotStrip({
   bots,
@@ -765,8 +738,37 @@ export function App() {
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [bot, setBot] = useState<string | null>(null)
   const [group, setGroup] = useState<string | null>(null)
+  // each view (a group, or all) keeps the filter last set in it, across reloads
+  const [filters, setFilters] = useState<Record<string, ItemFilter>>({})
+  const filtersRead = useRef(false)
+  const filter = filters[viewKey(group)] ?? NO_FILTER
+  const bot = filter.bot
+  function setFilterOf(key: string, next: ItemFilter): void {
+    setFilters((all) => ({ ...all, [key]: next }))
+  }
+  const setBot = (next: string | null) => setFilterOf(viewKey(group), { ...filter, bot: next })
+  useEffect(() => {
+    orca.host.call('storage.get', { key: FILTERS_KEY }).then(
+      (stored) => {
+        filtersRead.current = true
+        setFilters((now) => ({ ...readFilters(stored.value), ...now }))
+      },
+      () => {
+        filtersRead.current = true
+      }
+    )
+  }, [])
+  // typing saves once the person pauses, not on every key
+  useEffect(() => {
+    if (!filtersRead.current) return
+    const timer = setTimeout(
+      () =>
+        void orca.host.call('storage.set', { key: FILTERS_KEY, value: readFilters(filters) }).catch(() => undefined),
+      400
+    )
+    return () => clearTimeout(timer)
+  }, [filters])
   const [creating, setCreating] = useState(false)
   const [picking, setPicking] = useState(false)
   const [undo, setUndo] = useState<{ label: string; before: Layout } | null>(null)
@@ -1003,7 +1005,8 @@ export function App() {
     if (!item) return setFocus(null)
     setFoldsOpen({ number: item.number, open: focus.open ?? [], seq: Date.now() })
     setFocus(null)
-    setBot(null)
+    // the item shows whatever the filter: the view it opens in is cleared
+    setFilterOf(viewKey(group), NO_FILTER)
     const key: GroupKey = isSnoozed(item, Date.now()) ? 'snoozed' : item.status
     setOpen((list) => (list.includes(key) ? list : [...list, key]))
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
@@ -1032,8 +1035,8 @@ export function App() {
   }, [])
 
   const view = useMemo(
-    () => (board ? buildView(board, { group, bot, open, uncapped }) : null),
-    [board, group, bot, open, uncapped]
+    () => (board ? buildView(board, { group, bot, open, uncapped, filter }) : null),
+    [board, group, filter, open, uncapped]
   )
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
@@ -1192,6 +1195,12 @@ export function App() {
       onPick=${setBot}
       onAdd=${chosen && !picking ? () => setPicking(true) : null}
     />
+    <${FilterBar}
+      key=${viewKey(group)}
+      filter=${{ ...filter, bot: view.bot }}
+      view=${view.filter}
+      onChange=${(next: ItemFilter) => setFilterOf(viewKey(group), next)}
+    />
     ${
       chosen && picking
         ? html`<${BotPicker}
@@ -1232,6 +1241,13 @@ export function App() {
           ? html`<div class="empty">
               <strong>${view.empty === 'filtered' ? strings.noneFiltered : strings.nothing}</strong>
               <span class="muted">${view.empty === 'filtered' ? strings.pickOther : strings.carryOn}</span>
+              ${
+                view.empty === 'filtered'
+                  ? html`<button class="go" onClick=${() => setFilterOf(viewKey(group), NO_FILTER)}>
+                      <${Icon} name="x" size=${12} />${strings.filter.clear}
+                    </button>`
+                  : null
+              }
             </div>`
           : view.groups.map(
               (group) =>

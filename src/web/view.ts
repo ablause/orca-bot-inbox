@@ -1,5 +1,6 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
+import { activeFacets, type FacetCounts, facetCounts, filterItems, type ItemFilter, NO_FILTER } from '../filters'
+import { ageLabel, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
 import { language, t } from '../i18n'
 
 export { isSnoozed }
@@ -23,6 +24,17 @@ export type Choices = {
   bot: string | null
   open: GroupKey[]
   uncapped: GroupKey[]
+  /** The statuses, agent states and title words the view is filtered by; the bot is `bot`. */
+  filter?: Partial<Omit<ItemFilter, 'bot'>>
+}
+
+export type FilterView = {
+  counts: FacetCounts
+  /** Facets set beyond the bot. */
+  active: number
+  shown: number
+  /** The items of the chosen group, or of every bot. */
+  total: number
 }
 
 export type BotChip = { name: string; avatar: string | null; needsYou: number; open: number }
@@ -58,6 +70,7 @@ export type View = {
   bots: BotChip[]
   bot: string | null
   groups: GroupView[]
+  filter: FilterView
   empty: 'none' | 'filtered' | null
 }
 
@@ -111,19 +124,25 @@ export function buildView(board: Board, chosen: Choices): View {
   // a stored choice whose bot left the board falls back to all, instead of hiding everything
   const bot = chosen.bot !== null && bots.some((chip) => chip.name === chosen.bot) ? chosen.bot : null
   const now = board.loadedAt
-  const filtered = applyFilters(
-    board.items.filter((item) => scope === null || scope.has(item.bot)),
-    { bot }
-  )
+  const inScope = board.items.filter((item) => scope === null || scope.has(item.bot))
+  const filter: ItemFilter = { ...NO_FILTER, ...chosen.filter, bot }
+  const filtered = filterItems(inScope, filter, board.live)
+  // agents waiting on you are an agent state of their own: other facets hide them
+  const askingShown = !activeFacets(filter) || filter.states.includes('asking')
   const asking = Object.values(board.live)
-    .filter((live) => live.asking > 0 && (scope === null || scope.has(live.bot)) && (bot === null || live.bot === bot))
+    .filter(
+      (live) =>
+        askingShown && live.asking > 0 && (scope === null || scope.has(live.bot)) && (bot === null || live.bot === bot)
+    )
     .sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const snoozed = filtered
     .filter((item) => isSnoozed(item, now))
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.number - b.number)
-  const { count, oldestAt } = needsYou(shown)
-  const waitingBots = new Set(shown.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
+  // the header counts what needs you in the group or bot, whatever the other facets narrow the list to
+  const awake = filterItems(inScope, { ...NO_FILTER, bot }, board.live).filter((item) => !isSnoozed(item, now))
+  const { count, oldestAt } = needsYou(awake)
+  const waitingBots = new Set(awake.filter((item) => item.status === 'needs_you').map((item) => item.bot)).size
   const sections: { status: GroupKey; label: string; items: BotItem[] }[] = [
     ...groupItems(shown),
     ...(snoozed.length ? [{ status: 'snoozed' as const, label: t().snoozedGroup, items: snoozed }] : [])
@@ -136,7 +155,11 @@ export function buildView(board: Board, chosen: Choices): View {
       status: group.status,
       label: group.label,
       count: group.items.length,
-      open: chosen.open.includes(group.status),
+      // a status picked in the filter, or a search, shows its rows rather than a folded header
+      open:
+        chosen.open.includes(group.status) ||
+        filter.statuses.includes(group.status as ItemStatus) ||
+        filter.text.trim() !== '',
       rows,
       hidden: group.items.length - rows.length,
       canCollapse: uncapped && group.items.length > cap
@@ -163,6 +186,12 @@ export function buildView(board: Board, chosen: Choices): View {
     bots,
     bot,
     groups,
+    filter: {
+      counts: facetCounts(inScope, filter, board.live),
+      active: activeFacets(filter),
+      shown: filtered.length,
+      total: inScope.length
+    },
     empty: groups.length || asking.length ? null : board.items.length ? 'filtered' : 'none'
   }
 }

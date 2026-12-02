@@ -236,3 +236,40 @@ test('a group narrows items, bots and asking agents to its bots and its nested g
   // a group deleted elsewhere falls back to every bot
   assert.equal(buildView(grouped, { ...chosen, group: 'gone' }).group, null)
 })
+
+test('a filtered view counts what it shows of the whole, and hides waiting agents unless asked for', () => {
+  const withLive: Board = {
+    ...sample,
+    live: {
+      'Bot Father': {
+        bot: 'Bot Father',
+        state: 'asking',
+        asking: 1,
+        agents: ['claude'],
+        since: NOW,
+        workspaceId: null
+      }
+    }
+  }
+  const plain = buildView(withLive, chosen)
+  assert.equal(plain.asking.length, 1)
+  assert.deepEqual([plain.filter.shown, plain.filter.total, plain.filter.active], [5, 5, 0])
+  const waiting = buildView(withLive, { ...chosen, filter: { statuses: ['waiting', 'in_progress'] } })
+  assert.deepEqual(
+    waiting.groups.map((group) => group.status),
+    ['in_progress', 'waiting']
+  )
+  assert.deepEqual([waiting.filter.shown, waiting.filter.total, waiting.filter.active], [2, 5, 2])
+  assert.equal(waiting.asking.length, 0)
+  assert.equal(waiting.filter.counts.statuses.needs_you, 3)
+  assert.ok(waiting.groups.every((group) => group.open))
+  assert.equal(waiting.headline, "3 cartes t'attendent chez 2 bots")
+  const asking = buildView(withLive, { ...chosen, filter: { states: ['asking'] } })
+  assert.equal(asking.asking.length, 1)
+  assert.deepEqual(
+    asking.groups.flatMap((group) => group.rows.map((row) => row.number)),
+    [98, 88]
+  )
+  const none = buildView(withLive, { ...chosen, filter: { text: 'nothing like this' } })
+  assert.equal(none.empty, 'filtered')
+})

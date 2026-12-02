@@ -1,5 +1,6 @@
 // Lucide icons (ISC, see src/vendor/LICENSE-lucide) and the bots' mascot tiles.
 import { html } from '../vendor/preact.mjs'
+import type { GroupKey } from './view'
 
 export const PATHS = {
   message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
@@ -32,6 +33,8 @@ export const PATHS = {
   ],
   clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
   check: ['M20 6 9 17l-5-5'],
+  search: ['m21 21-4.34-4.34', 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z'],
+  filter: ['M3 6h18', 'M7 12h10', 'M10 18h4'],
   external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
 } as const
 
@@ -71,4 +74,33 @@ export function Avatar({ name, src, size }: { name: string; src: string | null; 
   return html`<span class="avatar fallback" style=${`width:${size}px;height:${size}px`} aria-hidden="true"
     >${initials}</span
   >`
+}
+
+/** Linear-style status rings: needs you is a filled amber dot, in progress half full, waiting a quarter, planned dashed. */
+export function StatusRing({ status }: { status: GroupKey }) {
+  if (status === 'snoozed')
+    return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--waiting)" stroke-width="1.5" />
+      <path d="M7 4.2V7l1.9 1.2" fill="none" stroke="var(--waiting)" stroke-width="1.3" stroke-linecap="round" />
+    </svg>`
+  const color = {
+    needs_you: 'var(--needs)',
+    in_progress: 'var(--progress)',
+    waiting: 'var(--waiting)',
+    planned: 'var(--waiting)'
+  }[status]
+  return html`<svg class="icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <circle
+      cx="7"
+      cy="7"
+      r="5.5"
+      fill="none"
+      stroke=${color}
+      stroke-width="1.5"
+      stroke-dasharray=${status === 'planned' ? '2 1.6' : 'none'}
+    />
+    ${status === 'needs_you' ? html`<circle cx="7" cy="7" r="2.6" fill=${color} />` : null}
+    ${status === 'in_progress' ? html`<path d="M7 3.5 A3.5 3.5 0 0 1 7 10.5 Z" fill=${color} />` : null}
+    ${status === 'waiting' ? html`<path d="M7 7 L7 3.5 A3.5 3.5 0 0 1 10.5 7 Z" fill=${color} />` : null}
+  </svg>`
 }
