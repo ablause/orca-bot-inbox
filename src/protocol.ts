@@ -79,6 +79,9 @@ export type BotLive = {
   workspaceId: string | null
 }
 
+/** An Orca group chat: a folder workspace under ~/.orca/bots that belongs to no bot. */
+export type GroupChat = { id: string; name: string; unread: boolean }
+
 /** One of the person's own groups; its place in `Layout.groups` is the person's order among its siblings. */
 export type Group = {
   id: string
@@ -86,6 +89,8 @@ export type Group = {
   parent: string | null
   /** Bot names, in the order the person added them; a bot can be in several groups. */
   bots: string[]
+  /** The Orca group chat the person linked, or null to match one by name. */
+  chat: string | null
 }
 export type Layout = { groups: Group[] }
 
@@ -102,6 +107,7 @@ export type Board = {
   bots: string[]
   /** Each bot's live agent state, by bot name; empty when Orca's workspaces cannot be read. */
   live: Record<string, BotLive>
+  chats: GroupChat[]
   layout: Layout
 }
 
@@ -124,7 +130,7 @@ declare module 'orca' {
     'item.snooze': { input: { number: number; until: number | null }; output: Board }
     /** Stores the person's groups and answers the board with them. */
     'layout.save': { input: { layout: Layout }; output: Board }
-    /** Shows a workspace in Orca: a bot's home. */
+    /** Shows a workspace in Orca: a bot's home, or a group chat. */
     'workspace.open': { input: { workspaceId: string }; output: { opened: boolean; reason?: string } }
   }
   interface PluginPanelEvents {

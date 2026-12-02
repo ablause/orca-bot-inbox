@@ -3,14 +3,14 @@
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
-import type { Board, BotItem, BotLive, FocusRequest, ItemDetail, Layout, LinkedPr } from '../protocol'
+import type { Board, BotItem, BotLive, FocusRequest, GroupChat, ItemDetail, Layout, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
 import { Avatar, Icon, StatusRing } from './icons'
 import { FilterBar } from './filter-ui'
 import { FILTERS_KEY, type ItemFilter, NO_FILTER, readFilters, viewKey } from '../filters'
-import { AskingAgents, BotPicker, GroupBar, SetupCard, UndoBar } from './groups-ui'
-import { findGroup } from '../groups'
+import { AskingAgents, BotPicker, ChatSuggestion, GroupBar, GroupChatRow, SetupCard, UndoBar } from './groups-ui'
+import { findGroup, suggestChat, setGroupChat } from '../groups'
 import {
   UNGROUPED,
   askOf,
@@ -1122,6 +1122,7 @@ export function App() {
   const fresh = board.items.filter((item) => isFresh(item) && !isSnoozed(item, board.loadedAt))
   const firstRun = setup === 'show' && board.layout.groups.length === 0
   const chosen = view.group === null || view.group === UNGROUPED ? undefined : findGroup(board.layout, view.group)
+  const suggestedChat = chosen ? suggestChat(board.layout, chosen.id, board.chats) : undefined
   return html`<main>
     <div class="header">
       <div style="flex:1;min-width:0">
@@ -1212,6 +1213,19 @@ export function App() {
         : null
     }
     ${groupNote ? html`<div class="notice" role="status">${groupNote}</div>` : null}
+    ${view.chat ? html`<${GroupChatRow} chat=${view.chat} onOpen=${(chat: GroupChat) => openWorkspace(chat.id)} />` : null}
+    ${
+      chosen && !view.chat && suggestedChat
+        ? html`<${ChatSuggestion}
+            chat=${suggestedChat}
+            onLink=${() =>
+              saveLayout(
+                setGroupChat(board.layout, chosen.id, suggestedChat.id),
+                strings.groups.did.linked(suggestedChat.name, chosen.name)
+              )}
+          />`
+        : null
+    }
     <${AskingAgents}
       asking=${view.asking}
       avatars=${board.avatars}

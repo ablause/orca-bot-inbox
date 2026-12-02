@@ -54,6 +54,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     snoozedHere: [],
     bots: [],
     live: {},
+    chats: [],
     layout: { groups: [] },
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
@@ -195,6 +196,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
     snoozedHere: [],
     bots: [],
     live: {},
+    chats: [],
     layout: { groups: [] },
     items: [
       item({ number: 1, questionId: 'e1' }),

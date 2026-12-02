@@ -1,5 +1,5 @@
 // The person's groups in the panel, set up where the person looks: a first-run card that offers the groups
-// their bot names suggest, chips they drag to reorder, a "New group" chip that names one in
+// their chats and bot names suggest, chips they drag to reorder, a "New group" chip that names one in
 // place, the chosen group's header (rename on its title, everything else in one menu), a picker of
 // bots, and an Undo after every change. A group's icon is its bots' faces, drawn as Orca's left
 // sidebar draws a bot group.
@@ -7,6 +7,7 @@
 import {
   addGroup,
   botsIn,
+  chatOf,
   deleteGroup,
   faceMask,
   findGroup,
@@ -18,14 +19,16 @@ import {
   newGroupId,
   pickerOrder,
   renameGroup,
+  setGroupChat,
   setMember,
   setParent,
   subtreeIds,
+  suggestChat,
   suggestLayout
 } from '../groups'
 import { t } from '../i18n'
 import { ageLabel } from '../items'
-import type { Board, BotLive, Group, Layout } from '../protocol'
+import type { Board, BotLive, Group, GroupChat, Layout } from '../protocol'
 import { html, useEffect, useRef, useState } from '../vendor/preact.mjs'
 import { Icon } from './icons'
 import { UNGROUPED, ungroupedBots, type View } from './view'
@@ -63,7 +66,7 @@ const membersOf = (board: Board, id: string) => (id === UNGROUPED ? ungroupedBot
 
 // ---------------------------------------------------------------- first run
 
-/** The panel's first open with no groups: the groups their bot names suggest, in one press. */
+/** The panel's first open with no groups: the groups their chats and bot names suggest, in one press. */
 export function SetupCard({
   board,
   onApply,
@@ -76,7 +79,7 @@ export function SetupCard({
   onDismiss: () => void
 }) {
   const strings = t().panel.groups
-  const suggestion = suggestLayout(board.bots)
+  const suggestion = suggestLayout(board.bots, board.chats)
   const placed = new Set(suggestion.groups.flatMap((g) => g.bots))
   const left = board.bots.filter((bot) => !placed.has(bot)).length
   const count = suggestion.groups.length
@@ -92,12 +95,14 @@ export function SetupCard({
         ? html`<p class="muted setup-line">${strings.setupSuggested}</p>
             <ul class="setup-groups">
               ${suggestion.groups.map((group) => {
+                const chat = board.chats.find((c) => c.id === group.chat)
                 return html`<li key=${group.id}>
                   <${GroupFaces} bots=${group.bots} avatars=${board.avatars} />
                   <span class="setup-text">
                     <strong class="clamp1">${group.name}</strong>
                     <span class="muted clamp1">${group.bots.join(', ')}</span>
                   </span>
+                  ${chat ? html`<span class="setup-chat muted" title=${strings.chatNamed(chat.name)}><${Icon} name="message" size=${12} /></span>` : null}
                 </li>`
               })}
             </ul>
@@ -151,7 +156,7 @@ function NewGroupField({
   </form>`
 }
 
-/** Everything a group can change besides its name and bots: order, where it sits, delete. */
+/** Everything a group can change besides its name and bots: order, where it sits, its chat, delete. */
 function GroupMenu({
   board,
   group,
@@ -183,6 +188,8 @@ function GroupMenu({
   const inside = subtreeIds(layout, group.id)
   const siblings = layout.groups.filter((g) => g.parent === group.parent)
   const at = siblings.findIndex((g) => g.id === group.id)
+  const current = chatOf(group, board.chats)
+  const suggested = suggestChat(layout, group.id, board.chats)
   const act = (fn: () => void) => () => {
     fn()
     onClose()
@@ -232,6 +239,28 @@ function GroupMenu({
                 ${'\u00a0\u00a0\u00a0'.repeat(other.depth)}${other.group.name}
               </option>`
           )}
+      </select></label
+    >
+    <label class="menu-field"
+      >${strings.chatLabel}
+      <select
+        value=${current?.id ?? ''}
+        onChange=${(event: Event) => {
+          const id = (event.target as HTMLSelectElement).value || null
+          const chat = board.chats.find((c) => c.id === id)
+          onSave(
+            setGroupChat(layout, group.id, id),
+            chat ? strings.did.linked(chat.name, group.name) : strings.did.unlinked(group.name)
+          )
+        }}
+      >
+        <option value="">${strings.noChat}</option>
+        ${board.chats.map(
+          (chat) =>
+            html`<option value=${chat.id}>
+              ${chat.id === suggested?.id ? strings.suggested(chat.name) : chat.name}
+            </option>`
+        )}
       </select></label
     >
     <hr />
@@ -318,7 +347,7 @@ function GroupHead({
         group
           ? html`<span class="menu-anchor right">
               <button
-                class="icon-button"
+                class="icon-button boxed"
                 aria-label=${strings.options(group.name)}
                 title=${strings.options(group.name)}
                 aria-haspopup="menu"
@@ -501,6 +530,37 @@ export function BotPicker({
       })}
     </ul>
   </section>`
+}
+
+// ---------------------------------------------------------------- the group's chat
+
+/** The chosen group's Orca chat, one press from the panel. */
+export function GroupChatRow({ chat, onOpen }: { chat: GroupChat; onOpen: (chat: GroupChat) => void }) {
+  const strings = t().panel.groups
+  return html`<button class="chat-row" onClick=${() => onOpen(chat)} aria-label=${strings.openChat(chat.name)}>
+    <${Icon} name="message" />
+    <span class="agent-text">
+      <strong class="clamp1">${chat.name}</strong>
+      <span class="muted"
+        >${strings.groupChat}${chat.unread ? html` · <span class="fresh-count">${strings.newMessages}</span>` : ''}</span
+      >
+      <span class="muted small mention-hint">${strings.mentionThere}</span>
+    </span>
+    <span class="open-label">${strings.open}</span>
+  </button>`
+}
+
+/** A group with no chat yet, and a chat named like its bots: linked in one press. */
+export function ChatSuggestion({ chat, onLink }: { chat: GroupChat; onLink: () => void }) {
+  const strings = t().panel.groups
+  return html`<div class="chat-row suggest">
+    <${Icon} name="message" />
+    <span class="agent-text">
+      <strong class="clamp1">${chat.name}</strong>
+      <span class="muted">${strings.suggestChat}</span>
+    </span>
+    <button class="go small" onClick=${onLink}>${strings.link}</button>
+  </div>`
 }
 
 // ---------------------------------------------------------------- undo

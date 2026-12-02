@@ -5,7 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotItem, BotLive, ItemDetail, Layout } from './protocol.ts'
+import type { Board, BotItem, BotLive, GroupChat, ItemDetail, Layout } from './protocol.ts'
 import { EMPTY_LAYOUT, liveOf, normalizeLayout, splitWorkspaces } from './groups.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
@@ -78,6 +78,7 @@ export async function loadBoard(
     snoozedHere: [],
     bots: names,
     live: {},
+    chats: [],
     layout: EMPTY_LAYOUT
   }
 }
@@ -262,7 +263,7 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
 const fingerprint = (board: Board) =>
-  JSON.stringify([board.items, board.failures, board.snoozedHere, board.live, board.layout])
+  JSON.stringify([board.items, board.failures, board.snoozedHere, board.live, board.chats, board.layout])
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
@@ -290,13 +291,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   let known: Map<number, string> | null = null
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
-  let live: { live: Record<string, BotLive> } = { live: {} }
+  let live: { live: Record<string, BotLive>; chats: GroupChat[] } = { live: {}, chats: [] }
 
-  /** Each bot's home under ~/.orca/bots and its agents; nothing when unreadable. */
+  /** Each bot's home under ~/.orca/bots and its agents, plus the group chats; nothing when unreadable. */
   async function readLive(bots: readonly string[]): Promise<void> {
     try {
       const { workspaces } = await orca.host.call('workspace.list', { includeStatus: true })
-      const { homes } = splitWorkspaces(bots, workspaces)
+      const { homes, chats } = splitWorkspaces(bots, workspaces)
       const entries = await Promise.all(
         bots.map(async (bot) => {
           const home = homes.get(bot)
@@ -309,7 +310,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           return [bot, liveOf(bot, home, agents)] as const
         })
       )
-      live = { live: Object.fromEntries(entries) }
+      live = { live: Object.fromEntries(entries), chats }
     } catch (error) {
       orca.log(`live status failed: ${error instanceof Error ? error.message : String(error)}`)
     }

@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing'
 import {
   addGroup,
   botsIn,
+  chatOf,
   botPrefix,
   deleteGroup,
   faceMask,
@@ -16,6 +17,7 @@ import {
   setMember,
   setParent,
   splitWorkspaces,
+  suggestChat,
   suggestLayout
 } from './groups'
 import type { Layout } from './protocol'
@@ -53,7 +55,8 @@ test('storage junk becomes a safe layout: duplicates dropped, unknown and loopin
     id: 'a',
     name: 'A',
     parent: null,
-    bots: ['x']
+    bots: ['x'],
+    chat: null
   })
   assert.equal(layout.groups[1]?.name, 'Untitled group')
   assert.equal(layout.groups[2]?.parent, null)
@@ -91,7 +94,8 @@ test('nesting never makes a loop; deleting lifts the nested groups to the parent
     id: 'new',
     name: 'Ops',
     parent: 'mkt',
-    bots: []
+    bots: [],
+    chat: null
   })
   assert.equal(addGroup(base, 'x', '   ', null), base)
   assert.deepEqual(setMember(base, 'scout', 'sales', true).groups[0]?.bots, ['Sales-Lead', 'Sales-Deals', 'scout'])
@@ -124,8 +128,8 @@ test('an agent waiting on you wins over one working; a permission prompt counts 
   assert.equal(liveOf('Sales-Lead', undefined, agents).state, 'off')
 })
 
-test('a bots-folder workspace named after a bot is its home', () => {
-  const { homes } = splitWorkspaces(
+test('a bots-folder workspace named after a bot is its home; the others are group chats, matched by name', () => {
+  const { homes, chats } = splitWorkspaces(
     ['Sales-Lead'],
     [
       home('Sales-Lead'),
@@ -134,6 +138,9 @@ test('a bots-folder workspace named after a bot is its home', () => {
     ]
   )
   assert.deepEqual([...homes.keys()], ['Sales-Lead'])
+  assert.deepEqual(chats, [{ id: 'folder:Sales-Team', name: 'Sales-Team', unread: true }])
+  assert.equal(chatOf(base.groups[0]!, chats)?.id, 'folder:Sales-Team')
+  assert.equal(chatOf({ ...base.groups[0]!, chat: 'folder:gone' }, chats), undefined)
 })
 
 test('red counts items that ask you, orange the agents waiting on you, each bot once', () => {
@@ -172,6 +179,11 @@ const BOTS = [
   'Mkt-Content',
   'archivist'
 ]
+const CHATS = [
+  { id: 'folder:mkt', name: 'Mkt Room', unread: false },
+  { id: 'folder:sales', name: 'Sales-Team', unread: true }
+]
+
 test('a bot name prefix is what comes before its first dash, underscore or space', () => {
   assert.deepEqual(['Sales-Lead', 'Sales Ops', 'mkt_search', 'scout', 'archivist', 'X-1'].map(botPrefix), [
     'SALES',
@@ -183,19 +195,38 @@ test('a bot name prefix is what comes before its first dash, underscore or space
   ])
 })
 
-test('the first run suggests one group per shared prefix, named after it', () => {
-  assert.deepEqual(suggestLayout(BOTS), {
+test('the first run suggests one group per shared prefix, named and linked after the chat that starts like it', () => {
+  assert.deepEqual(suggestLayout(BOTS, CHATS), {
     groups: [
-      { id: 'g-sales', name: 'SALES', parent: null, bots: ['Sales-Deals', 'Sales-Copy', 'Sales Ops', 'Sales-Lead'] },
-      { id: 'g-mkt', name: 'MKT', parent: null, bots: ['Mkt-Lead', 'Mkt-Content'] }
+      {
+        id: 'g-sales',
+        name: 'Sales Team',
+        parent: null,
+        bots: ['Sales-Deals', 'Sales-Copy', 'Sales Ops', 'Sales-Lead'],
+        chat: 'folder:sales'
+      },
+      { id: 'g-mkt', name: 'Mkt Room', parent: null, bots: ['Mkt-Lead', 'Mkt-Content'], chat: 'folder:mkt' }
     ]
   })
-  // a prefix only one bot has is no group
+  // a prefix only one bot has is no group, and with no chat the group takes the prefix
   assert.deepEqual(
-    suggestLayout(['Onboarding', 'QA-1x', 'QA-2x']).groups.map((g) => g.name),
-    ['QA']
+    suggestLayout(['Onboarding', 'QA-1x', 'QA-2x'], []).groups.map((g) => [g.name, g.chat]),
+    [['QA', null]]
   )
-  assert.deepEqual(suggestLayout(['scout', 'archivist']), { groups: [] })
+  assert.deepEqual(suggestLayout(['scout', 'archivist'], CHATS), { groups: [] })
+})
+
+test('a group with no chat is offered the one named like its bots, unless another group shows it', () => {
+  const layout = normalizeLayout({
+    groups: [
+      { id: 'a', name: 'Marketing', bots: ['Mkt-Lead', 'Mkt-Content', 'scout'] },
+      { id: 'g', name: 'Growth', parent: 'a', bots: ['Mkt-Search'] }
+    ]
+  })
+  assert.equal(suggestChat(layout, 'a', CHATS)?.id, 'folder:mkt')
+  const linked = { groups: layout.groups.map((g) => (g.id === 'a' ? { ...g, chat: 'folder:mkt' } : g)) }
+  assert.equal(suggestChat(linked, 'a', CHATS), undefined)
+  assert.equal(suggestChat(linked, 'g', CHATS), undefined)
 })
 
 test('move left and right step among siblings and stop at either end', () => {

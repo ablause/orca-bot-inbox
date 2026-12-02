@@ -4,8 +4,8 @@ import { ageLabel, choices, groupItems, isSnoozed, needsYou, whenLabel } from '.
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, BotLive, ItemStatus, LinkedPr } from '../protocol'
-import { botsIn, childGroups, findGroup, groupPath, needsOf } from '../groups'
+import type { Board, BotItem, BotLive, GroupChat, ItemStatus, LinkedPr } from '../protocol'
+import { botsIn, chatOf, childGroups, findGroup, groupPath, needsOf } from '../groups'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
 export const ROW_CAP = 6
@@ -65,6 +65,8 @@ export type View = {
   /** Agents waiting on you in what is shown, in orange. */
   asking: BotLive[]
   orange: number
+  /** The chosen group's Orca chat. */
+  chat: GroupChat | null
   headline: string | null
   since: string | null
   bots: BotChip[]
@@ -135,6 +137,7 @@ export function buildView(board: Board, chosen: Choices): View {
         askingShown && live.asking > 0 && (scope === null || scope.has(live.bot)) && (bot === null || live.bot === bot)
     )
     .sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
+  const chosenGroup = findGroup(board.layout, group)
   const shown = filtered.filter((item) => !isSnoozed(item, now))
   const snoozed = filtered
     .filter((item) => isSnoozed(item, now))
@@ -171,6 +174,7 @@ export function buildView(board: Board, chosen: Choices): View {
     groupBar: groupBar(board, group),
     asking,
     orange: asking.reduce((sum, live) => sum + live.asking, 0),
+    chat: (chosenGroup && chatOf(chosenGroup, board.chats)) ?? null,
     headline:
       count === 0
         ? null

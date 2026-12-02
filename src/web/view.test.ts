@@ -11,6 +11,7 @@ const board = (items: Board['items'], avatars: Board['avatars'] = {}): Board => 
   snoozedHere: [],
   bots: [],
   live: {},
+  chats: [],
   layout: { groups: [] }
 })
 const chosen = { bot: null, open: DEFAULT_OPEN, uncapped: [] }
@@ -202,10 +203,11 @@ test('a group narrows items, bots and asking agents to its bots and its nested g
       'Release Manager': live('Release Manager', 1, NOW - 5_000),
       'Bot Father': live('Bot Father', 2, NOW - 60_000)
     },
+    chats: [{ id: 'folder:ship', name: 'Ship', unread: true }],
     layout: {
       groups: [
-        { id: 'ship', name: 'Ship', parent: null, bots: ['Release Manager'] },
-        { id: 'dx', name: 'DX', parent: 'ship', bots: ['DevEx Engineer'] }
+        { id: 'ship', name: 'Ship', parent: null, bots: ['Release Manager'], chat: null },
+        { id: 'dx', name: 'DX', parent: 'ship', bots: ['DevEx Engineer'], chat: null }
       ]
     }
   }
@@ -228,6 +230,7 @@ test('a group narrows items, bots and asking agents to its bots and its nested g
     ship.asking.map((l) => l.bot),
     ['Release Manager']
   )
+  assert.equal(ship.chat?.id, 'folder:ship')
   assert.deepEqual(ship.groupBar.path, [{ id: 'ship', name: 'Ship' }])
   assert.deepEqual(
     ship.groupBar.chips.map((c) => c.id),

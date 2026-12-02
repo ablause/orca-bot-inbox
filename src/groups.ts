@@ -1,6 +1,6 @@
 // The person's own groups of bots, and each bot's live agent status, with no DOM and no Orca calls: the
 // worker and the panel both read it, and tests run it in Node. Bots are keyed by name, as items are.
-import type { BotItem, BotLive, Group, Layout, LiveState } from './protocol'
+import type { BotItem, BotLive, Group, GroupChat, Layout, LiveState } from './protocol'
 
 export const EMPTY_LAYOUT: Layout = { groups: [] }
 
@@ -20,7 +20,8 @@ export function normalizeLayout(raw: unknown): Layout {
       id: r.id,
       name: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Untitled group',
       parent: typeof r.parent === 'string' ? r.parent : null,
-      bots: Array.isArray(r.bots) ? [...new Set(r.bots.filter((b): b is string => typeof b === 'string'))] : []
+      bots: Array.isArray(r.bots) ? [...new Set(r.bots.filter((b): b is string => typeof b === 'string'))] : [],
+      chat: typeof r.chat === 'string' ? r.chat : null
     })
   }
   return {
@@ -104,7 +105,7 @@ export function addGroup(layout: Layout, id: string, name: string, parent: strin
   if (!clean || findGroup(layout, id)) return layout
   const inside = findGroup(layout, parent) ? parent : null
   return {
-    groups: [...layout.groups, { id, name: clean, parent: inside, bots: [] }]
+    groups: [...layout.groups, { id, name: clean, parent: inside, bots: [], chat: null }]
   }
 }
 
@@ -165,6 +166,10 @@ export function setMember(layout: Layout, bot: string, groupId: string, on: bool
   }
 }
 
+export const setGroupChat = (layout: Layout, groupId: string, chat: string | null): Layout => ({
+  groups: layout.groups.map((g) => (g.id === groupId ? { ...g, chat } : g))
+})
+
 // ---------------------------------------------------------------- live status
 
 type AgentRow = {
@@ -213,21 +218,36 @@ export function liveOf(bot: string, workspace: WorkspaceRow | undefined, agents:
   }
 }
 
-/** Each bot's home: the folder workspace under ~/.orca/bots named after it. */
+/** The bots' homes and the group chats (folders under ~/.orca/bots that belong to no bot). */
 export function splitWorkspaces(
   bots: readonly string[],
   rows: readonly WorkspaceRow[]
-): { homes: Map<string, WorkspaceRow> } {
+): { homes: Map<string, WorkspaceRow>; chats: GroupChat[] } {
   const names = new Set(bots)
   const homes = new Map<string, WorkspaceRow>()
+  const chats: GroupChat[] = []
   for (const row of rows) {
     if (row.kind !== 'folder' || !isBotsFolder(row.path)) continue
-    if (names.has(row.name) && !homes.has(row.name)) homes.set(row.name, row)
+    if (names.has(row.name)) {
+      if (!homes.has(row.name)) homes.set(row.name, row)
+    } else
+      chats.push({
+        id: row.id,
+        name: row.name,
+        unread: row.status?.unread === true
+      })
   }
-  return { homes }
+  return { homes, chats }
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** The chat the person linked to the group, else one named like it (Sales Team ~ Sales-Team). */
+export function chatOf(group: Group, chats: readonly GroupChat[]): GroupChat | undefined {
+  if (group.chat) return chats.find((c) => c.id === group.chat)
+  const key = squash(group.name)
+  return key ? chats.find((c) => squash(c.name) === key) : undefined
+}
 
 // ---------------------------------------------------------------- counts
 
@@ -263,21 +283,57 @@ export function botPrefix(name: string): string | null {
 }
 
 /**
- * A starting layout: one group per name prefix two or more bots share (Sales-* makes SALES), named
- * after the prefix. Every other bot stays out.
+ * A starting layout: one group per name prefix two or more bots share, named and linked after the
+ * group chat whose name starts the same way (Sales-Team for Sales-*). Every other bot stays out.
  */
-export function suggestLayout(bots: readonly string[]): Layout {
+export function suggestLayout(bots: readonly string[], chats: readonly GroupChat[]): Layout {
   const byPrefix = new Map<string, string[]>()
   for (const bot of bots) {
     const prefix = botPrefix(bot)
     if (prefix) byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), bot])
   }
   const groups: Group[] = []
+  const used = new Set<string>()
   for (const [prefix, members] of byPrefix) {
     if (members.length < 2) continue
-    groups.push({ id: `g-${squash(prefix)}`, name: prefix, parent: null, bots: members })
+    const key = squash(prefix)
+    const chat = chats.find((c) => !used.has(c.id) && squash(c.name).startsWith(key))
+    if (chat) used.add(chat.id)
+    groups.push({
+      id: `g-${key}`,
+      name: chat ? chat.name.replace(/[-_]+/g, ' ').trim() : prefix,
+      parent: null,
+      bots: members,
+      chat: chat?.id ?? null
+    })
   }
   return { groups }
+}
+
+/**
+ * A chat to offer for a group that has none: one whose name starts like most of its bots' names,
+ * and that no other group already shows.
+ */
+export function suggestChat(layout: Layout, id: string, chats: readonly GroupChat[]): GroupChat | undefined {
+  const group = findGroup(layout, id)
+  if (!group || chatOf(group, chats)) return undefined
+  const taken = new Set(
+    layout.groups
+      .filter((g) => g.id !== id)
+      .map((g) => chatOf(g, chats)?.id)
+      .filter(Boolean)
+  )
+  const counts = new Map<string, number>()
+  for (const bot of botsIn(layout, id)) {
+    const prefix = botPrefix(bot)
+    if (prefix) counts.set(prefix, (counts.get(prefix) ?? 0) + 1)
+  }
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]).map(([prefix]) => squash(prefix))
+  for (const key of ranked) {
+    const chat = chats.find((c) => !taken.has(c.id) && squash(c.name).startsWith(key))
+    if (chat) return chat
+  }
+  return undefined
 }
 
 /** One step left (-1) or right (1) among its siblings; the same layout at either end. */
