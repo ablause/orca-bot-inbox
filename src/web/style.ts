@@ -56,6 +56,11 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .bot .count { position: absolute; top: -2px; right: -3px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--needs); color: #1c1200; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
 .avatar { flex: none; display: block; border-radius: 7px; object-fit: cover; background: var(--muted); }
 .avatar.fallback { display: grid; place-items: center; color: var(--muted-fg); font-size: 11px; font-weight: 600; }
+/* a group's tile: its members' circles overlapping, as Orca's Bots sidebar draws a group */
+.faces { position: relative; display: block; flex: none; }
+.face { position: absolute; display: block; border-radius: 999px; object-fit: cover; background: var(--muted); -webkit-mask-composite: source-in; mask-composite: intersect; }
+.face.more { display: grid; place-items: center; color: var(--muted-fg); font-weight: 600; line-height: 1; }
+.strip-divider { flex: none; align-self: center; width: 1px; height: 18px; margin: 0 2px; background: var(--border); }
 
 .hint { margin-left: auto; font-size: 10.5px; color: var(--muted-fg); text-align: right; }
 
