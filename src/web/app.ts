@@ -121,8 +121,7 @@ function Avatar({ name, src, size }: { name: string; src: string | null; size: n
 
 /**
  * Where a group's faces sit in a 28px slot, back to front: Orca's filled layout, made to sit beside
- * square bot pictures, with the top-right corner left free for the count badge. The front face sits
- * top left; a "+N" sits at the bottom, where no badge covers it.
+ * square bot pictures, turned upside down so three members read as a triangle under the count badge.
  */
 const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = {
   1: [{ x: 2, y: 2, size: 24 }],
@@ -133,7 +132,7 @@ const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = 
   3: [
     { x: 12, y: 12, size: 16 },
     { x: 0, y: 12, size: 16 },
-    { x: 0, y: 0, size: 16 }
+    { x: 6, y: 0, size: 16 }
   ]
 }
 const FACE_SLOT = 28
@@ -145,9 +144,9 @@ const FACE_GAP = 1.5
  */
 function GroupFaces({ members, size }: { members: GroupChip['members']; size: number }) {
   const scale = size / FACE_SLOT
-  // the first member sits in front; a fourth and beyond fold into "+N"
+  // the first member sits in front of the second; a fourth and beyond fold into "+N"
   const [first, second, ...rest] = members
-  const shown = !second ? members : rest.length ? [second, rest.length > 1 ? null : rest[0]!, first!] : [second, first!]
+  const shown = second ? [second, first!, ...(rest.length > 1 ? [null] : rest)] : members
   const spots = FACE_SPOTS[Math.min(shown.length, 3) as 1 | 2 | 3].map((spot) => ({
     x: spot.x * scale,
     y: spot.y * scale,
