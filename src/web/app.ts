@@ -119,17 +119,20 @@ function Avatar({ name, src, size }: { name: string; src: string | null; size: n
   >`
 }
 
-/** Where a group's faces sit in a 28px slot, back to front, as Orca's Bots sidebar lays them out. */
+/**
+ * Where a group's faces sit in a 28px slot, back to front: Orca's filled layout, made to sit beside
+ * square bot pictures, turned upside down so the count badge in the top-right corner hides no face.
+ */
 const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = {
-  1: [{ x: 4, y: 4, size: 20 }],
+  1: [{ x: 2, y: 2, size: 24 }],
   2: [
-    { x: 11, y: 0, size: 17 },
-    { x: 0, y: 10, size: 18 }
+    { x: 10, y: 10, size: 18 },
+    { x: 0, y: 0, size: 18 }
   ],
   3: [
-    { x: 14, y: 0, size: 14 },
-    { x: 0, y: 3, size: 15 },
-    { x: 5, y: 15, size: 13 }
+    { x: 12, y: 12, size: 16 },
+    { x: 0, y: 12, size: 16 },
+    { x: 6, y: 0, size: 16 }
   ]
 }
 const FACE_SLOT = 28
