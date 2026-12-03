@@ -47,7 +47,12 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
 /* the bot strip: one tile per bot, as Orca's Bots list draws them, with what waits on you */
-.bots { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 2px 0; }
+/* one line that scrolls sideways: a wrap would leave a bot alone on a row of its own */
+.bots { display: flex; gap: 4px; padding: 3px 4px 2px 2px; overflow-x: auto; scrollbar-width: none; }
+.bots::-webkit-scrollbar { display: none; }
+.bots.fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.bots.fade-start { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.bots.fade-start.fade-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .bot { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
 .bot:hover { background: var(--hover); }
 .bot[aria-pressed="true"] { background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--fg); }

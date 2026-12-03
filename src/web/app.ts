@@ -121,7 +121,8 @@ function Avatar({ name, src, size }: { name: string; src: string | null; size: n
 
 /**
  * Where a group's faces sit in a 28px slot, back to front: Orca's filled layout, made to sit beside
- * square bot pictures, turned upside down so the count badge in the top-right corner hides no face.
+ * square bot pictures, with the top-right corner left free for the count badge. The front face sits
+ * top left; a "+N" sits at the bottom, where no badge covers it.
  */
 const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = {
   1: [{ x: 2, y: 2, size: 24 }],
@@ -132,7 +133,7 @@ const FACE_SPOTS: Record<1 | 2 | 3, { x: number; y: number; size: number }[]> = 
   3: [
     { x: 12, y: 12, size: 16 },
     { x: 0, y: 12, size: 16 },
-    { x: 6, y: 0, size: 16 }
+    { x: 0, y: 0, size: 16 }
   ]
 }
 const FACE_SLOT = 28
@@ -144,9 +145,9 @@ const FACE_GAP = 1.5
  */
 function GroupFaces({ members, size }: { members: GroupChip['members']; size: number }) {
   const scale = size / FACE_SLOT
-  // the first member sits in front of the second; a fourth and beyond fold into "+N"
+  // the first member sits in front; a fourth and beyond fold into "+N"
   const [first, second, ...rest] = members
-  const shown = second ? [second, first!, ...(rest.length > 1 ? [null] : rest)] : members
+  const shown = !second ? members : rest.length ? [second, rest.length > 1 ? null : rest[0]!, first!] : [second, first!]
   const spots = FACE_SPOTS[Math.min(shown.length, 3) as 1 | 2 | 3].map((spot) => ({
     x: spot.x * scale,
     y: spot.y * scale,
@@ -194,7 +195,38 @@ function BotStrip({
   const strings = t().panel
   const count = (needsYou: number) =>
     needsYou ? html`<span class="count" aria-hidden="true">${needsYou}</span>` : null
-  return html`<div class="bots" role="group" aria-label=${strings.filterByBot}>
+  // the strip scrolls sideways: each edge that hides tiles fades, so the strip says it holds more
+  const strip = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState({ start: false, end: false })
+  const measure = () => {
+    const el = strip.current
+    if (!el) return
+    const start = el.scrollLeft > 1
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setHidden((was) => (was.start === start && was.end === end ? was : { start, end }))
+  }
+  useEffect(() => {
+    measure()
+    const observer = new ResizeObserver(measure)
+    if (strip.current) observer.observe(strip.current)
+    return () => observer.disconnect()
+  }, [bots.length, teams.length])
+  // a mouse wheel turns vertically: the strip takes it as a sideways scroll
+  const onWheel = (event: WheelEvent) => {
+    const el = strip.current
+    if (!el || el.scrollWidth <= el.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    el.scrollLeft += event.deltaY
+    event.preventDefault()
+  }
+  const fades = [hidden.start ? 'fade-start' : '', hidden.end ? 'fade-end' : ''].join(' ').trim()
+  return html`<div
+    ref=${strip}
+    class=${`bots ${fades}`.trim()}
+    role="group"
+    aria-label=${strings.filterByBot}
+    onScroll=${measure}
+    onWheel=${onWheel}
+  >
     <button
       class="bot all"
       aria-pressed=${current.bot === null && current.group === null}
@@ -685,7 +717,7 @@ function Row({
   onUndo
 }: {
   item: BotItem
-  /** The group whose room the item was raised in, by name, when the list is not that group's. */
+  /** The group whose room the item was raised in, by name. */
   room: string | null
   avatar: string | null
   now: number
@@ -858,7 +890,6 @@ type RowActions = {
 function Group({
   group,
   board,
-  team,
   showBot,
   actions,
   onToggle,
@@ -866,8 +897,6 @@ function Group({
 }: {
   group: GroupView
   board: Board
-  /** The group the list is narrowed to: its own room goes without saying. */
-  team: string | null
   showBot: boolean
   actions: RowActions
   onToggle: () => void
@@ -888,7 +917,7 @@ function Group({
                   html`<${Row}
                     key=${item.number}
                     item=${item}
-                    room=${item.groupId === null || item.groupId === team ? null : (board.groups.find((entry) => entry.id === item.groupId)?.name ?? null)}
+                    room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
                     avatar=${board.avatars[item.bot] ?? null}
                     now=${board.loadedAt}
                     showBot=${showBot}
@@ -1293,7 +1322,6 @@ export function App() {
                 key=${group.status}
                 group=${group}
                 board=${board}
-                team=${view.team}
                 showBot=${view.bot === null}
                 actions=${{
                   expanded,
