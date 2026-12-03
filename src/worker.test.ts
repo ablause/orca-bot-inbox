@@ -82,6 +82,14 @@ test("a chat of a group's room opens the group's home, where Orca shows the room
     opened: true
   })
   assert.deepEqual(opened, ['w1'])
+  // its home deleted, the chat opens where Orca still lists it
+  const listed = async () => envelope({ agents: [{ orcaSessionId: 'bot-group-member-1', worktreeId: 'w2' }] })
+  const refuseHome = async (id: string) => {
+    if (id === 'w1') throw new Error('workspace not found')
+    opened.push(id)
+  }
+  assert.deepEqual(await openChat(listed, refuseHome, 'bot-group-member-1', [room]), { opened: true })
+  assert.deepEqual(opened, ['w1', 'w2'])
 })
 
 test("opens the workspace that holds the item's chat, and says so when it is gone", async () => {

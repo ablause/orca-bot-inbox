@@ -204,18 +204,21 @@ function BotStrip({
     const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
     setHidden((was) => (was.start === start && was.end === end ? was : { start, end }))
   }
+  // each render may change a tile's width without resizing the strip: measure again after it
+  useEffect(measure)
   useEffect(() => {
-    measure()
     const observer = new ResizeObserver(measure)
     if (strip.current) observer.observe(strip.current)
     return () => observer.disconnect()
-  }, [bots.length, teams.length])
-  // a mouse wheel turns vertically: the strip takes it as a sideways scroll
+  }, [])
+  // a mouse wheel turns vertically: the strip takes it sideways until it reaches an end, then the
+  // panel scrolls on
   const onWheel = (event: WheelEvent) => {
     const el = strip.current
-    if (!el || el.scrollWidth <= el.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    if (!el || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+    const before = el.scrollLeft
     el.scrollLeft += event.deltaY
-    event.preventDefault()
+    if (el.scrollLeft !== before) event.preventDefault()
   }
   const fades = [hidden.start ? 'fade-start' : '', hidden.end ? 'fade-end' : ''].join(' ').trim()
   return html`<div

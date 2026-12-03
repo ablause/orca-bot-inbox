@@ -32,24 +32,28 @@ test("reads a group's members and every session its room and threads hold, curre
   )
 })
 
-test('leaves out a group another computer hosts, and a record it cannot read', async () => {
+test('leaves out a group another computer hosts, a record it cannot read, and a group read twice', async () => {
   assert.equal(toStoredGroup(record({ hostId: 'runtime:other' })), null)
+  assert.equal(toStoredGroup(record({ hostId: null }))?.id, 'g1')
   assert.equal(toStoredGroup('{not json'), null)
   assert.equal(toStoredGroup(JSON.stringify({ id: 'g1' })), null)
   assert.deepEqual(
-    (await storedGroups(async () => [record({}), '{not json'])).map((group) => group.id),
-    ['g1']
+    (await storedGroups(async () => [record({}), '{not json', record({ name: 'Again' })])).map((group) => group.name),
+    ['Dev Group']
   )
-  assert.deepEqual(
-    await storedGroups(async () => {
-      throw new Error('no such table: bot_groups')
+})
+
+test('a read that fails is thrown, so the worker can keep the groups it had', async () => {
+  await assert.rejects(
+    storedGroups(async () => {
+      throw new Error('database is locked')
     }),
-    []
+    /locked/
   )
 })
 
 test("finds Orca's data folder on each platform, or where Orca says it is", () => {
   assert.equal(orcaUserData('darwin', {}, '/Users/me'), '/Users/me/Library/Application Support/Orca')
-  assert.equal(orcaUserData('linux', {}, '/home/me'), '/home/me/.config/orca')
+  assert.equal(orcaUserData('linux', {}, '/home/me'), '/home/me/.config/Orca')
   assert.equal(orcaUserData('linux', { ORCA_USER_DATA_PATH: '/data/orca' }, '/home/me'), '/data/orca')
 })

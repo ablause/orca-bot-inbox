@@ -1,7 +1,7 @@
 // The bot groups of this computer, as Orca's Bots sidebar lists them. No CLI command or host method
 // lists them, so they are read from Orca's own orchestration database, opened read-only for one
-// query and closed at once: the plugin never writes there. A database it cannot open, or a build
-// with no groups table, reads as no groups, and the panel shows bots alone as before.
+// query and closed at once: the plugin never writes there. No database, or a build with no groups
+// table, reads as no groups; a read that fails is thrown, so the worker keeps the groups it had.
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -28,7 +28,7 @@ export type StoredGroup = {
   sessionIds: string[]
 }
 
-/** Where Orca keeps its data: the folder Electron names after the app, per platform. */
+/** Where Orca keeps its data: the folder Electron names after the app, `Orca`, on every platform. */
 export function orcaUserData(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
@@ -38,7 +38,7 @@ export function orcaUserData(
   if (set) return set
   if (platform === 'darwin') return join(home, 'Library/Application Support/Orca')
   if (platform === 'win32') return join(env.APPDATA ?? join(home, 'AppData/Roaming'), 'Orca')
-  return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'orca')
+  return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'Orca')
 }
 
 const strings = (value: unknown): string[] =>
@@ -56,7 +56,7 @@ export function toStoredGroup(record: string): StoredGroup | null {
   }
   if (typeof raw.id !== 'string' || typeof raw.name !== 'string' || !Array.isArray(raw.members)) return null
   // a group hosted by a paired computer lists bots this one does not have
-  if (raw.hostId !== undefined && raw.hostId !== 'local') return null
+  if (raw.hostId != null && raw.hostId !== 'local') return null
   const threads = Array.isArray(raw.threads) ? raw.threads : []
   return {
     id: raw.id,
@@ -75,23 +75,35 @@ export function toStoredGroup(record: string): StoredGroup | null {
 const GROUPS_QUERY = `SELECT g.record AS record FROM bot_groups g
   LEFT JOIN bot_group_sidebar s ON s.group_id = g.id
   ORDER BY s.sidebar_order IS NULL, s.sidebar_order, g.rowid`
+/** The same on a build that keeps no sidebar order: the oldest first. */
+const GROUPS_UNORDERED = 'SELECT record FROM bot_groups ORDER BY rowid'
 
-/** Reads the stored records; `readRecords` stands in for the database in tests. */
+const hasTable = (db: import('node:sqlite').DatabaseSync, name: string) =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+
+/** Reads the stored records; `readRecords` stands in for the database in tests. A failed read throws. */
 export async function storedGroups(
   readRecords: () => Promise<string[]> = () => readGroupRecords(join(orcaUserData(), 'orchestration.db'))
 ): Promise<StoredGroup[]> {
-  const records = await readRecords().catch(() => [] as string[])
-  return records.flatMap((record) => toStoredGroup(record) ?? [])
+  const seen = new Set<string>()
+  return (await readRecords()).flatMap((record) => {
+    const group = toStoredGroup(record)
+    if (!group || seen.has(group.id)) return []
+    seen.add(group.id)
+    return [group]
+  })
 }
 
 async function readGroupRecords(file: string): Promise<string[]> {
   if (!existsSync(file)) return []
   // loaded on use: a Node without node:sqlite still reads every bot, only without groups
   const { DatabaseSync } = await import('node:sqlite')
-  const db = new DatabaseSync(file, { readOnly: true })
+  // Orca writes while the plugin reads: wait a moment for its lock rather than fail the read
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 1000 })
   try {
+    if (!hasTable(db, 'bot_groups')) return []
     return db
-      .prepare(GROUPS_QUERY)
+      .prepare(hasTable(db, 'bot_group_sidebar') ? GROUPS_QUERY : GROUPS_UNORDERED)
       .all()
       .flatMap((row) => (typeof row.record === 'string' ? [row.record] : []))
   } finally {
