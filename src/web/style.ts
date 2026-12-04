@@ -123,16 +123,17 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .q.waits { font-size: 13px; font-weight: 500; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
 /* the replies sit in one card, as Orca draws a question in its own chat: a keycap, the reply, the next keycap to write your own */
-.replies { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, #000 16%, transparent); }
+.replies { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, #000 16%, transparent); }
 .replies li { display: block; padding: 0; font-size: 12.5px; }
 .replies li.recommended .label { font-weight: 600; }
-.reply { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--fg); text-align: left; font-size: 12.5px; font-weight: inherit; cursor: pointer; }
+.reply { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 4px 8px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--fg); text-align: left; font-size: 12.5px; font-weight: inherit; cursor: pointer; }
 .reply.static { cursor: default; }
 .reply:not(.static):hover { background: var(--hover); }
 .reply.chosen { border-color: var(--input); background: var(--hover); }
 .reply .label { overflow-wrap: anywhere; }
-.k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted-fg); font-size: 10.5px; line-height: 1; }
-.reply.chosen .k { border-color: var(--muted-fg); color: var(--fg); }
+.k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; color: var(--muted-fg); font-size: 10.5px; line-height: 1; }
+.k.key { border-color: var(--border); }
+.reply.chosen .k.key { border-color: var(--muted-fg); color: var(--fg); }
 .reply:focus-visible, .reply:focus-within, .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .other .reply { cursor: text; }
 .own { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }

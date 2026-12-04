@@ -175,7 +175,7 @@ const en = {
     suggested: 'Suggested answers',
     recommended: 'recommended',
     moreReplies: (count: number) => `+ ${count} more ${plural(count, 'answer', 'answers')} in the chat`,
-    ownAnswer: 'Or your own answer',
+    ownAnswer: 'Other: your own answer',
     yourAnswer: 'Your answer',
     writeOwn: 'Other…',
     write: 'Write your answer…',
@@ -219,6 +219,7 @@ const en = {
     keys: {
       move: 'next, previous item',
       send: 'send the recommended answer',
+      pick: 'pick a reply of the open question',
       fold: 'expand, collapse',
       snooze: 'snooze until tomorrow, 9 AM',
       chat: "open the bot's chat",
@@ -360,7 +361,7 @@ const fr: Strings = {
     suggested: 'Réponses proposées',
     recommended: 'conseillé',
     moreReplies: (count) => `+ ${count} autres réponses dans le chat`,
-    ownAnswer: 'Ou ta propre réponse',
+    ownAnswer: 'Autre : ta propre réponse',
     yourAnswer: 'Ta réponse',
     writeOwn: 'Autre…',
     write: 'Écris ta réponse…',
@@ -403,6 +404,7 @@ const fr: Strings = {
     keys: {
       move: 'carte suivante, précédente',
       send: 'envoyer la réponse conseillée',
+      pick: 'choisir une réponse de la question ouverte',
       fold: 'déplier, replier',
       snooze: 'reporter à demain, 9 h',
       chat: 'ouvrir le chat du bot',

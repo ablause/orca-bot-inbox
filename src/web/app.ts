@@ -542,6 +542,9 @@ function Detail({
         if (event.key === 'Enter' && ready) void send()
       }}
     />`
+  // the keycaps look like keys only where a digit picks the reply: one question, still open to an answer
+  const keyed = canAnswer && decisions.length === 1
+  const keyClass = `k tabular${keyed ? ' key' : ''}`
   // one question: its digits pick a reply, as the keycaps beside them promise; the next digit writes your own
   const latestAsk = useRef({ decisions, canAnswer })
   latestAsk.current = { decisions, canAnswer }
@@ -549,11 +552,11 @@ function Detail({
     const onKey = (event: KeyboardEvent) => {
       const { decisions: asked, canAnswer: open } = latestAsk.current
       const target = event.target as HTMLElement
-      if (!open || asked.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!open || asked.length !== 1 || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
       const replies = asked[0]!.replies.slice(0, MAX_REPLIES)
-      if (!Number.isInteger(digit) || digit < 1) return
+      if (!replies.length || !Number.isInteger(digit) || digit < 1) return
       if (digit <= replies.length) pick(0, plainText(replies[digit - 1]!.label))
       else if (digit === replies.length + 1) document.querySelector<HTMLInputElement>('input[data-own="0"]')?.focus()
       else return
@@ -624,7 +627,7 @@ function Detail({
                             ${decision.replies.slice(0, MAX_REPLIES).map((reply, at) => {
                               const label = plainText(reply.label)
                               const chosen = picked[index] === label && !typed[index]?.trim()
-                              const inner = html`<span class="k tabular">${at + 1}</span>
+                              const inner = html`<span class=${keyClass} aria-hidden="true">${at + 1}</span>
                                 <span class="label">${label}</span>
                                 ${reply.recommended ? html`<span class="tag">${strings.recommended}</span>` : null}`
                               return html`<li class=${reply.recommended ? 'recommended' : ''}>
@@ -633,6 +636,7 @@ function Detail({
                                     ? html`<button
                                         class=${`reply${chosen ? ' chosen' : ''}`}
                                         aria-pressed=${chosen}
+                                        aria-keyshortcuts=${keyed ? String(at + 1) : undefined}
                                         onClick=${() => pick(index, label)}
                                       >
                                         ${inner}
@@ -645,7 +649,7 @@ function Detail({
                               canAnswer
                                 ? html`<li class="other">
                                     <label class=${`reply${typed[index]?.trim() ? ' chosen' : ''}`}>
-                                      <span class="k tabular"
+                                      <span class=${keyClass} aria-hidden="true"
                                         >${Math.min(decision.replies.length, MAX_REPLIES) + 1}</span
                                       >
                                       ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
@@ -1318,6 +1322,8 @@ export function App() {
             <dd>${strings.keys.move}</dd>
             <dt><kbd>↵</kbd></dt>
             <dd>${strings.keys.send}</dd>
+            <dt><kbd>1</kbd>…<kbd>9</kbd></dt>
+            <dd>${strings.keys.pick}</dd>
             <dt><kbd>→</kbd> <kbd>←</kbd></dt>
             <dd>${strings.keys.fold}</dd>
             <dt><kbd>R</kbd></dt>
