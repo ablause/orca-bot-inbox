@@ -480,6 +480,10 @@ function Detail({
   openNote,
   snoozedHere,
   onSnooze,
+  quick,
+  answers,
+  onAnswer,
+  onUndo,
   folds = []
 }: {
   item: BotItem
@@ -490,6 +494,11 @@ function Detail({
   openNote: string | null
   snoozedHere: boolean
   onSnooze: (until: number | null) => void
+  /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
+  quick: QuickState | undefined
+  answers: Answer[] | undefined
+  onAnswer: (answers: Answer[]) => void
+  onUndo: () => void
   folds?: FocusRequest['open']
 }) {
   const later = html`<${Snooze} item=${item} local=${snoozedHere} onSnooze=${onSnooze} />`
@@ -505,79 +514,76 @@ function Detail({
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
   const [historyOpen, setHistoryOpen] = useState(folds.includes('history'))
   const [historyAll, setHistoryAll] = useState(false)
-  // per question: the reply picked in its list, or what the person typed instead
-  const [picked, setPicked] = useState<Record<number, string>>({})
-  const [typed, setTyped] = useState<Record<number, string>>({})
-  const [sending, setSending] = useState<'idle' | 'sending' | 'sent'>('idle')
-  const [sendNote, setSendNote] = useState<string | null>(null)
-  const [sentReplies, setSentReplies] = useState<string[]>([])
   const now = Date.now()
   const decisions = state?.status === 'ready' ? state.detail.decisions : []
-  const replyOf = (index: number) => (typed[index]?.trim() ? typed[index]!.trim() : (picked[index] ?? ''))
-  // the panel answers what the bot asks; the chat stays one press away for anything longer
-  const canAnswer = item.status === 'needs_you' && decisions.length > 0 && sending !== 'sent'
-  const ready = canAnswer && decisions.every((_, index) => replyOf(index))
-  async function send(replies: string[] = decisions.map((_, index) => replyOf(index))): Promise<void> {
-    setSending('sending')
-    setSendNote(null)
-    try {
-      const answer = await orca.plugin.request('item.answer', {
-        number: item.number,
-        answers: decisions.map((decision, index) => ({
-          question: plainText(decision.question),
-          reply: replies[index]!
-        }))
+  // the answer, once given, belongs to the panel: it leaves after the undo delay even if this card folds
+  const given = quick !== undefined && typeof quick === 'string'
+  const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
+  const canAnswer = item.status === 'needs_you' && decisions.length > 0 && !given
+  // per question, the reply held for it, picked or typed; the rest stays open
+  const [held, setHeld] = useState<Record<number, string>>(() =>
+    Object.fromEntries(
+      (answers ?? []).flatMap((answer) => {
+        const at = decisions.findIndex((decision) => plainText(decision.question) === answer.question)
+        return at >= 0 ? [[at, answer.reply]] : []
       })
-      setSending(answer.sent ? 'sent' : 'idle')
-      setSendNote(answer.sent ? null : (answer.reason ?? strings.notSent))
-      if (answer.sent) setSentReplies(replies)
-    } catch (failure) {
-      setSending('idle')
-      setSendNote(failure instanceof Error ? failure.message : String(failure))
-    }
-  }
-  // one question: picking is answering, as in Orca; the reply leaves after a few seconds, so a slip can be taken back
-  const lone = canAnswer && decisions.length === 1
-  const [pending, setPending] = useState<string | null>(null)
-  const pendingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const pendingReply = useRef<string | null>(null)
-  function answerWith(reply: string): void {
-    if (pendingReply.current || sending !== 'idle') return
-    pendingReply.current = reply
-    setPending(reply)
-    pendingTimer.current = setTimeout(() => {
-      pendingReply.current = null
-      setPending(null)
-      void latestSend.current([reply])
-    }, UNDO_MS)
-  }
-  function undoAnswer(): void {
-    clearTimeout(pendingTimer.current)
-    pendingReply.current = null
-    setPending(null)
-  }
-  // folded before the delay ends, the reply chosen still leaves
-  const latestSend = useRef(send)
-  latestSend.current = send
-  useEffect(
-    () => () => {
-      clearTimeout(pendingTimer.current)
-      if (pendingReply.current) void latestSend.current([pendingReply.current])
-    },
-    []
+    )
   )
-  const recommendedOf = (index: number) => decisions[index]?.replies.find((reply) => reply.recommended)
-  const pick = (index: number, label: string) => {
-    if (lone) return answerWith(label)
-    setPicked((all) => ({ ...all, [index]: label }))
-    setTyped((all) => ({ ...all, [index]: '' }))
+  const [typed, setTyped] = useState<Record<number, string>>({})
+  const [reopened, setReopened] = useState<number | null>(null)
+  const replyAt = (index: number): string | undefined => {
+    if (given && answers)
+      return answers.find((answer) => answer.question === plainText(decisions[index]!.question))?.reply
+    return held[index]
   }
-  const sendOwn = (index: number) => {
-    if (!lone) return ready ? void send() : undefined
+  // one question at a time, as Orca steps them: the first without a reply, or the one reopened to change it
+  const open = canAnswer ? (reopened ?? decisions.findIndex((_, index) => held[index] === undefined)) : -1
+  const openIndex = open >= 0 ? open : null
+  const answersOf = (replies: Record<number, string>): Answer[] =>
+    decisions.flatMap((decision, index) =>
+      replies[index] ? [{ question: plainText(decision.question), reply: replies[index]! }] : []
+    )
+  // after a pick the keyboard lands on what comes next: the next question, or Undo once all is answered
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [focusNext, setFocusNext] = useState<'open' | 'undo' | null>(null)
+  useEffect(() => {
+    if (!focusNext) return
+    const root = rootRef.current
+    const target =
+      focusNext === 'undo'
+        ? root?.querySelector<HTMLElement>('.pending button')
+        : (root?.querySelector<HTMLElement>('.ask-block.open .reply.chosen') ??
+          root?.querySelector<HTMLElement>('.ask-block.open button.reply, .ask-block.open input'))
+    target?.focus()
+    setFocusNext(null)
+  })
+  function hold(index: number, reply: string): void {
+    const next = { ...held, [index]: reply }
+    setHeld(next)
+    setTyped((all) => ({ ...all, [index]: '' }))
+    setReopened(null)
+    // the last open question answered: the whole answer leaves, with a few seconds to take it back
+    if (decisions.every((_, at) => next[at] !== undefined)) {
+      onAnswer(answersOf(next))
+      setFocusNext('undo')
+    } else setFocusNext('open')
+  }
+  function holdOwn(index: number): void {
     const words = typed[index]?.trim()
-    const recommended = recommendedOf(index)
-    if (words) answerWith(words)
-    else if (recommended) answerWith(plainText(recommended.label))
+    const recommended = decisions[index]?.replies.find((reply) => reply.recommended)
+    if (words) hold(index, words)
+    else if (recommended) hold(index, plainText(recommended.label))
+  }
+  function change(index: number): void {
+    if (quick === 'pending') onUndo()
+    setReopened(index)
+    setFocusNext('open')
+  }
+  function undo(): void {
+    onUndo()
+    // all answered, the last one reopens; sent early, the first left open does
+    setReopened(decisions.every((_, index) => held[index] !== undefined) ? decisions.length - 1 : null)
+    setFocusNext('open')
   }
   const ownInput = (index: number, label: string, placeholder: string, className = 'own inline') =>
     html`<input
@@ -595,47 +601,49 @@ function Detail({
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
         event.preventDefault()
-        sendOwn(index)
+        holdOwn(index)
       }}
     />`
-  // the keycaps look like keys only where a digit picks the reply: one question, still open to an answer
-  const keyed = lone && !pending
-  const keyClass = `k tabular${keyed ? ' key' : ''}`
-  // one question: its digits pick a reply, as the keycaps beside them promise; the next digit writes your own
-  const latestAsk = useRef({ decisions, canAnswer, pick })
-  latestAsk.current = { decisions, canAnswer, pick }
+  // the digits answer the open question, as the keycaps beside its replies promise; the next digit writes your own
+  const latestAsk = useRef({ decisions, openIndex, hold })
+  latestAsk.current = { decisions, openIndex, hold }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { decisions: asked, canAnswer: open } = latestAsk.current
+      const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
       const target = event.target as HTMLElement
-      if (!open || asked.length !== 1 || event.defaultPrevented || event.repeat) return
+      if (at === null || event.defaultPrevented || event.repeat) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
-      const replies = shownReplies(asked[0]!.replies)
+      const replies = shownReplies(asked[at]!.replies)
       if (!replies.length) return
-      if (digit <= replies.length) latestAsk.current.pick(0, plainText(replies[digit - 1]!.label))
-      else if (digit === replies.length + 1) document.querySelector<HTMLInputElement>('input[data-own="0"]')?.focus()
+      if (digit <= replies.length) answer(at, plainText(replies[digit - 1]!.label))
+      else if (digit === replies.length + 1)
+        rootRef.current?.querySelector<HTMLInputElement>(`input[data-own="${at}"]`)?.focus()
       else return
       event.preventDefault()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
-  const single = decisions.length === 1 && replyOf(0) && !typed[0]?.trim() ? replyOf(0) : null
-  // one question needs no Send: a pick is the answer, and Undo stands in its place while it waits
-  const submit = pending
-    ? html`<p class="pending" role="status">
-        <span>${strings.answerLeaves(pending)}</span>
-        <button class="answer" onClick=${undoAnswer} aria-label=${strings.undoLabel(pending)}>${strings.undo}</button>
-      </p>`
-    : canAnswer && !lone
-      ? html`<button class="answer" disabled=${!ready || sending === 'sending'} onClick=${() => void send()}>
-          ${sending === 'sending' ? strings.sending : strings.send(single)}
-        </button>`
-      : lone && sending === 'sending'
-        ? html`<p class="pending" role="status">${strings.sending}</p>`
-        : null
+  const heldCount = Object.keys(held).length
+  const pendingLabel = (answers ?? []).map((answer) => answer.reply).join(', ')
+  // several replies are already listed above it: the line only says they are leaving
+  const leaves = (answers?.length ?? 0) > 1 ? strings.answersLeave : strings.answerLeaves(pendingLabel)
+  // no Send button: the last pick is the answer; Undo stands in its place while it waits
+  const submit =
+    quick === 'pending'
+      ? html`<p class="pending">
+          <span>${leaves}</span>
+          <button class="answer" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>${strings.undo}</button>
+        </p>`
+      : quick === 'sending'
+        ? html`<p class="pending">${strings.sending}</p>`
+        : failed && canAnswer && heldCount
+          ? html`<button class="answer" onClick=${() => onAnswer(answersOf(held))}>${strings.sendAgain}</button>`
+          : canAnswer && decisions.length > 1 && heldCount > 0 && openIndex !== null && reopened === null
+            ? html`<button class="quiet" onClick=${() => onAnswer(answersOf(held))}>${strings.sendNow}</button>`
+            : null
   const chat = item.chatId
     ? html`<button
         class="quiet"
@@ -647,12 +655,12 @@ function Detail({
     : null
   // setting aside is for what waits on you: a card the bot holds is not yours to postpone
   const snoozable = item.status === 'needs_you' || isSnoozed(item, now)
-  const actions = html`<div class="actions">${submit}${chat}${sending === 'sent' || !snoozable ? null : later}</div>`
+  const actions = html`<div class="actions">${submit}${chat}${given || !snoozable ? null : later}</div>`
   const sentNote =
-    sending === 'sent'
-      ? html`<p class="sent" role="status"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
-      : sendNote
-        ? html`<p class="note error" role="alert">${sendNote}</p>`
+    quick === 'sent'
+      ? html`<p class="sent"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
+      : failed
+        ? html`<p class="note error" role="alert">${failed}</p>`
         : null
   if (!state || state.status === 'loading')
     return html`<div class="detail">
@@ -670,7 +678,10 @@ function Detail({
   // with an explanation above, the description folds even when short: the same facts are not shown twice
   const showDescription = descriptionOpen ?? (!longDescription && !detail.explanation)
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
-  return html`<div class="detail">
+  return html`<div class="detail" ref=${rootRef}>
+    <p class="visually-hidden" role="status" aria-live="polite">
+      ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
+    </p>
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
       <p class="who">
         <span class=${`dot ${item.status}`}></span
@@ -678,86 +689,102 @@ function Detail({
       </p>
       ${
         asks
-          ? detail.decisions.map(
-              (decision, index) =>
-                html`<div class="ask-block">
-                  <p class="q">
-                    ${detail.decisions.length > 1 ? html`<span class="q-n tabular">${index + 1}.</span>` : null}<${InlineText}
-                      parts=${parseInline(decision.question)}
-                    />
-                  </p>
+          ? detail.decisions.map((decision, index) => {
+              const several = detail.decisions.length > 1
+              const number = several ? html`<span class="q-n tabular">${index + 1}.</span>` : null
+              const reply = replyAt(index)
+              const isOpen = index === openIndex
+              // an answered question folds to one line, and stays one press away from a change
+              if (!isOpen && reply !== undefined)
+                return html`<div class="answered-line">
                   ${
-                    decision.replies.length
-                      ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
-                            ${shownReplies(decision.replies).map((reply, at) => {
-                              const label = plainText(reply.label)
-                              // the reply that left stays checked, so the card still says what was answered
-                              const chosen =
-                                sentReplies[index] === label ||
-                                (lone
-                                  ? pending === label
-                                  : canAnswer && picked[index] === label && !typed[index]?.trim())
-                              const inner = html`<span class=${keyClass} aria-hidden="true">${at + 1}</span>
-                                <span class="label" title=${label}>${label}</span>
-                                ${
-                                  reply.recommended
-                                    ? html`<span
-                                        class="star"
-                                        role="img"
-                                        aria-label=${strings.recommended}
-                                        title=${strings.recommended}
-                                        ><${Icon} name="star" size=${13}
-                                      /></span>`
-                                    : null
-                                }
-                                ${chosen ? html`<span class="picked"><${Icon} name="check" size=${13} /></span>` : null}`
-                              return html`<li class=${reply.recommended ? 'recommended' : ''}>
-                                ${
-                                  canAnswer
-                                    ? html`<button
-                                        class=${`reply${chosen ? ' chosen' : ''}`}
-                                        aria-pressed=${lone ? undefined : chosen}
-                                        disabled=${Boolean(pending) || sending === 'sending'}
-                                        aria-keyshortcuts=${keyed ? String(at + 1) : undefined}
-                                        onClick=${() => pick(index, label)}
-                                      >
-                                        ${inner}
-                                      </button>`
-                                    : html`<div class="reply static">${inner}</div>`
-                                }
-                              </li>`
-                            })}
-                            ${
-                              canAnswer
-                                ? html`<li class="other">
-                                    <label class=${`reply${!lone && typed[index]?.trim() ? ' chosen' : ''}`}>
-                                      <span class=${keyClass} aria-hidden="true"
-                                        >${shownReplies(decision.replies).length + 1}</span
-                                      >
-                                      ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
-                                      ${
-                                        lone && typed[index]?.trim() && !pending
-                                          ? html`<button
-                                              class="enter"
-                                              onClick=${() => sendOwn(index)}
-                                              aria-label=${strings.send(null)}
-                                            >
-                                              <span class="k tabular key" aria-hidden="true">↵</span>
-                                            </button>`
-                                          : null
-                                      }
-                                    </label>
-                                  </li>`
-                                : null
-                            }
-                          </ol>
-                          ${decision.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - MAX_REPLIES)}</p>` : null}`
-                      : canAnswer
-                        ? ownInput(index, strings.yourAnswer, strings.write, 'own')
-                        : html`<p class="free muted">${strings.freeAnswer}</p>`
+                    canAnswer || quick === 'pending'
+                      ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
+                          <${Icon} name="check" size=${13} />
+                          <span class="aq">${number}${plainText(decision.question)}</span>
+                          <span class="ar">${reply}</span>
+                          <span class="change">${strings.change}</span>
+                        </button>`
+                      : html`<p class="answered">
+                          <${Icon} name="check" size=${13} />
+                          <span class="aq">${number}${plainText(decision.question)}</span>
+                          <span class="ar">${reply}</span>
+                        </p>`
                   }
                 </div>`
-            )
+              // a question still to come, or left without an answer, waits as one muted line
+              if (!isOpen && (canAnswer || given))
+                return html`<p class="upcoming">${number}${plainText(decision.question)}</p>`
+              const keyClass = `k tabular${isOpen ? ' key' : ''}`
+              const replies = shownReplies(decision.replies)
+              return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
+                <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                ${
+                  replies.length
+                    ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
+                          ${replies.map((option, at) => {
+                            const label = plainText(option.label)
+                            const chosen = reply === label
+                            const inner = html`<span class=${keyClass} aria-hidden="true">${at + 1}</span>
+                              <span class="label" title=${label}>${label}</span>
+                              ${
+                                option.recommended
+                                  ? html`<span
+                                      class="star"
+                                      role="img"
+                                      aria-label=${strings.recommended}
+                                      title=${strings.recommended}
+                                      ><${Icon} name="star" size=${13}
+                                    /></span>`
+                                  : null
+                              }
+                              ${chosen ? html`<span class="picked"><${Icon} name="check" size=${13} /></span>` : null}`
+                            return html`<li class=${option.recommended ? 'recommended' : ''}>
+                              ${
+                                isOpen
+                                  ? html`<button
+                                      class=${`reply${chosen ? ' chosen' : ''}`}
+                                      aria-pressed=${chosen}
+                                      aria-keyshortcuts=${String(at + 1)}
+                                      onClick=${() => hold(index, label)}
+                                    >
+                                      ${inner}
+                                    </button>`
+                                  : html`<div class=${`reply static${chosen ? ' chosen' : ''}`}>
+                                      ${inner}${chosen ? html`<span class="visually-hidden">${strings.answeredMark}</span>` : null}
+                                    </div>`
+                              }
+                            </li>`
+                          })}
+                          ${
+                            isOpen
+                              ? html`<li class="other">
+                                  <label class="reply">
+                                    <span class=${keyClass} aria-hidden="true">${replies.length + 1}</span>
+                                    ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
+                                    ${
+                                      typed[index]?.trim()
+                                        ? html`<button
+                                            class="enter"
+                                            onClick=${() => holdOwn(index)}
+                                            aria-label=${strings.send(null)}
+                                          >
+                                            <span class="k tabular key" aria-hidden="true">↵</span>
+                                          </button>`
+                                        : null
+                                    }
+                                  </label>
+                                </li>`
+                              : null
+                          }
+                        </ol>
+                        ${decision.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - MAX_REPLIES)}</p>` : null}`
+                    : isOpen
+                      ? ownInput(index, strings.yourAnswer, strings.write, 'own')
+                      : html`<p class="free muted">${strings.freeAnswer}</p>`
+                }
+              </div>`
+            })
           : item.waitsOn
             ? html`<p class="q waits">${item.waitsOn}</p>`
             : null
@@ -841,11 +868,13 @@ function Row({
   snoozedHere,
   fresh,
   quick,
+  answers,
   selected,
   onToggle,
   onOpenChat,
   onSnooze,
   onQuick,
+  onAnswer,
   onUndo
 }: {
   item: BotItem
@@ -861,11 +890,13 @@ function Row({
   snoozedHere: boolean
   fresh: boolean
   quick: QuickState | undefined
+  answers: Answer[] | undefined
   selected: boolean
   onToggle: () => void
   onOpenChat: () => void
   onSnooze: (until: number | null) => void
   onQuick: () => void
+  onAnswer: (answers: Answer[]) => void
   onUndo: () => void
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
@@ -941,8 +972,8 @@ function Row({
                 ? html`<button
                     class="icon-button small undo"
                     onClick=${onUndo}
-                    title=${strings.undoTitle(item.quickReply?.label ?? '')}
-                    aria-label=${strings.undoLabel(item.quickReply?.label ?? '')}
+                    title=${strings.undoTitle(answers?.map((answer) => answer.reply).join(', ') ?? '')}
+                    aria-label=${strings.undoLabel(answers?.map((answer) => answer.reply).join(', ') ?? '')}
                   >
                     ${strings.undo}
                   </button>`
@@ -994,6 +1025,10 @@ function Row({
             openNote=${openNote}
             snoozedHere=${snoozedHere}
             onSnooze=${onSnooze}
+            quick=${quick}
+            answers=${answers}
+            onAnswer=${onAnswer}
+            onUndo=${onUndo}
             folds=${folds?.open ?? []}
           />`
         : null
@@ -1001,13 +1036,15 @@ function Row({
   </li>`
 }
 
-/** A one-gesture answer from the row: under way, gone, or refused with why. */
+/** An answer given from the panel: waiting out its undo delay, under way, gone, or refused with why. */
 type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
+type Answer = { question: string; reply: string }
 
 type RowActions = {
   fresh: (item: BotItem) => boolean
   quick: (item: BotItem) => QuickState | undefined
-  onQuick: (item: BotItem) => void
+  answers: (item: BotItem) => Answer[] | undefined
+  onQuick: (item: BotItem, answers?: Answer[]) => void
   onUndo: (item: BotItem) => void
   selected: number | null
   expanded: number | null
@@ -1060,11 +1097,13 @@ function Group({
                     snoozedHere=${board.snoozedHere.includes(item.number)}
                     fresh=${actions.fresh(item)}
                     quick=${actions.quick(item)}
+                    answers=${actions.answers(item)}
                     selected=${actions.selected === item.number}
                     onToggle=${() => actions.onToggle(item)}
                     onOpenChat=${() => actions.onOpenChat(item)}
                     onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
                     onQuick=${() => actions.onQuick(item)}
+                    onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
                     onUndo=${() => actions.onUndo(item)}
                   />`
               )}
@@ -1159,6 +1198,7 @@ export function App() {
 
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
   const [quick, setQuick] = useState<Record<string, QuickState>>({})
+  const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
   const quickKey = (item: BotItem) => `${item.number}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const [announce, setAnnounce] = useState<string | null>(null)
@@ -1166,25 +1206,35 @@ export function App() {
     setAnnounce(text)
     setTimeout(() => setAnnounce((current) => (current === text ? null : current)), 6_000)
   }
-  function quickAnswer(item: BotItem): void {
+  /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
+  function quickAnswer(item: BotItem, answers?: Answer[]): void {
     const key = quickKey(item)
-    if (!item.quickReply || quick[key]) return
+    const given =
+      answers ?? (item.quickReply ? [{ question: item.quickReply.question, reply: item.quickReply.label }] : [])
+    // a refused answer can be sent again; one waiting or gone cannot be sent twice
+    if (!given.length || (quick[key] && typeof quick[key] === 'string')) return
     markSeen(item)
+    setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
-    timers.current[key] = setTimeout(() => void deliver(item, key), UNDO_MS)
+    // an unfolded card says it itself; a folded row has only this line to say so
+    if (expanded !== item.number) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
+    timers.current[key] = setTimeout(() => void deliver(item, key, given), UNDO_MS)
   }
   function undoQuick(item: BotItem): void {
     const key = quickKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
+    setAnnounce(null)
     setQuick((all) => {
       const next = { ...all }
       delete next[key]
       return next
     })
-    document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
+    // an unfolded card puts the keyboard back on the question itself
+    if (expanded !== item.number)
+      document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
   }
-  async function deliver(item: BotItem, key: string): Promise<void> {
+  async function deliver(item: BotItem, key: string, answers: Answer[]): Promise<void> {
     delete timers.current[key]
     setQuick((all) => ({ ...all, [key]: 'sending' }))
     // the card is about to leave Needs you: the keyboard goes on with the next one
@@ -1194,14 +1244,23 @@ export function App() {
     try {
       const answer = await orca.plugin.request('item.answer', {
         number: item.number,
-        answers: [{ question: item.quickReply!.question, reply: item.quickReply!.label }]
+        answers
       })
       setQuick((all) => ({
         ...all,
         [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
       }))
       if (answer.sent) {
-        say(t().panel.quickSent(item.quickReply!.label, item.bot, item.number, t().status.waiting))
+        // an unfolded card says it is sent itself
+        if (latest.current.expanded !== item.number)
+          say(
+            t().panel.quickSent(
+              answers.map((answer) => answer.reply).join(', '),
+              item.bot,
+              item.number,
+              t().status.waiting
+            )
+          )
         if (hadFocus) (rows[at + 1] ?? rows[at - 1])?.focus()
       }
     } catch (failure) {
@@ -1464,6 +1523,7 @@ export function App() {
                   foldsOpen,
                   fresh: isFresh,
                   quick: (item: BotItem) => quick[quickKey(item)],
+                  answers: (item: BotItem) => quickAnswers[quickKey(item)],
                   onQuick: quickAnswer,
                   onUndo: undoQuick,
                   selected,

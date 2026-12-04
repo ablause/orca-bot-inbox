@@ -141,6 +141,19 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .other .reply { cursor: text; }
 .other .reply:focus-within { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .enter { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.answered-line { margin: 0 -8px; }
+.answered-line + .answered-line { margin-top: -8px; }
+/* an answered question folds to one muted line: its words, then the reply, and Change on hover */
+.answered { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 12.5px; text-align: left; }
+button.answered { cursor: pointer; }
+button.answered:hover, button.answered:focus-visible { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+button.answered:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.answered svg { flex: none; color: var(--success); }
+.aq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 500; }
+.change { flex: none; font-size: 11px; color: var(--muted-fg); opacity: 0; }
+button.answered:hover .change, button.answered:focus-visible .change { opacity: 1; }
+.upcoming { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted-fg); }
 .pending { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12px; color: var(--muted-fg); }
 .own { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }
 .own.inline { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; font-size: 13px; outline: none; }
