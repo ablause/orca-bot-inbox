@@ -249,8 +249,20 @@ kbd { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px;
 .keys dt { white-space: nowrap; }
 .keys dd { margin: 0; color: var(--muted-fg); }
 .prs { display: flex; flex-direction: column; gap: 2px; max-width: calc(62ch + 12px); margin: 0 -6px; font-size: 12px; }
-.pr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.pr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 12px; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .pr:hover { background: var(--muted); }
 .pr:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pr .muted { font-size: 11px; }
+.pr-title.muted { font-size: 12px; }
+.prs-head { margin: 0 0 2px; padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--muted-fg); }
+/* a state glyph in GitHub's colors: open green, merged purple, closed red, draft and unread grey */
+.pr-state { display: inline-flex; color: var(--muted-fg); }
+.pr-state.open { color: var(--success); }
+.pr-state.merged { color: #a371f7; }
+.pr-state.closed { color: var(--destructive); }
+:root.light .pr-state.merged { color: #8250df; }
+.pr-ci { display: inline-flex; }
+.pr-ci.success { color: var(--success); }
+.pr-ci.failure { color: var(--destructive); }
+.prs-more { align-self: flex-start; margin: 2px 6px 0; }
 `

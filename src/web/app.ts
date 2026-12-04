@@ -61,6 +61,29 @@ const PATHS = {
   star: [
     'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'
   ],
+  pr: [
+    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M13 6h3a2 2 0 0 1 2 2v7',
+    'M6 9v12'
+  ],
+  prDraft: [
+    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M18 6V5',
+    'M18 11v-1',
+    'M6 9v12'
+  ],
+  prMerged: ['M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M6 21V9a9 9 0 0 0 9 9'],
+  prClosed: [
+    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    'M6 9v12',
+    'm21 3-6 6',
+    'm21 9-6-6',
+    'M18 11.5V15'
+  ],
+  cross: ['M18 6 6 18', 'm6 6 12 12'],
   external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
 } as const
 
@@ -357,24 +380,51 @@ function Fold({
   </section>`
 }
 
-/** The pull requests linked to the item, each opening on GitHub: merging stays where its checks are. */
+/** The pull requests a card lists before folding the rest behind a count. */
+const PRS_SHOWN = 5
+const PR_ICONS = { open: 'pr', draft: 'prDraft', merged: 'prMerged', closed: 'prClosed' } as const
+
+/**
+ * The pull requests linked to the item, as Orca lists an item's links: a state glyph, the title or
+ * "PR #n", the repository named once when they share one, CI only where it can still change. What
+ * needs a look comes first; past five, the rest folds behind a count. Each opens on GitHub.
+ */
 function PullRequests({ prs }: { prs: LinkedPr[] }) {
+  const [all, setAll] = useState(false)
   if (!prs.length) return null
-  return html`<section class="prs" aria-label=${t().panel.linkedPrs}>
-    ${prs.map((pr) => {
+  const strings = t().panel
+  const repos = new Set(prs.map((pr) => pr.repo))
+  const oneRepo = repos.size === 1 ? prs[0]!.repo.split('/').pop()! : null
+  const sorted = [...prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank || a.number - b.number)
+  const shown = all ? sorted : sorted.slice(0, PRS_SHOWN)
+  return html`<section class="prs" aria-label=${strings.linkedPrs}>
+    <p class="prs-head">${oneRepo ? strings.prsIn(oneRepo) : strings.prsHead}</p>
+    ${shown.map((pr) => {
       const summary = prSummary(pr)
+      const where = `${oneRepo ? '' : pr.repo}#${pr.number}`
+      const stateLabel = pr.state ? t().pr[pr.state] : strings.prNotRead
+      const ci = (pr.state === 'open' || pr.state === 'draft') && (pr.checks === 'success' || pr.checks === 'failure')
       return html`<button
         class="pr"
-        title=${pr.url}
-        aria-label=${t().panel.openPr(`${pr.repo}#${pr.number}`, pr.state ? summary.label : null)}
+        title=${[stateLabel, pr.checks ? summary.label : null, pr.repo].filter(Boolean).join(' · ')}
+        aria-label=${strings.openPr(`${pr.repo}#${pr.number}`, pr.state ? summary.label : null)}
         onClick=${() => void orca.shell?.openExternal(pr.url)}
       >
-        ${pr.state ? html`<span class=${`chip ${summary.tone}`}>${summary.label}</span>` : html`<span class="chip muted">PR</span>`}
-        <span class="pr-title clamp1">${pr.title ?? `${pr.repo}#${pr.number}`}</span>
-        <span class="muted tabular">${pr.title ? `${pr.repo.split('/')[1]}#${pr.number}` : ''}</span>
-        <${Icon} name="external" size=${11} />
+        <span class=${`pr-state ${pr.state ?? 'unread'}`}
+          ><${Icon} name=${PR_ICONS[pr.state ?? 'open']} size=${14}
+        /></span>
+        <span class=${`pr-title clamp1${pr.title ? '' : ' muted'}`}>${pr.title ?? strings.prNumber(pr.number)}</span>
+        <span class="muted tabular">${pr.title ? where : oneRepo ? '' : pr.repo}</span>
+        ${ci ? html`<span class=${`pr-ci ${pr.checks}`}><${Icon} name=${pr.checks === 'success' ? 'check' : 'cross'} size=${12} /></span>` : html`<span></span>`}
       </button>`
     })}
+    ${
+      sorted.length > PRS_SHOWN
+        ? html`<button class="link prs-more" aria-expanded=${all} onClick=${() => setAll(!all)}>
+            ${all ? strings.showLess : strings.morePrs(sorted.length - PRS_SHOWN)}
+          </button>`
+        : null
+    }
   </section>`
 }
 
