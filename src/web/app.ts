@@ -84,6 +84,9 @@ const PATHS = {
     'M18 11.5V15'
   ],
   cross: ['M18 6 6 18', 'm6 6 12 12'],
+  chat: [
+    'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'
+  ],
   external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
 } as const
 
@@ -435,11 +438,14 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
 function Snooze({
   item,
   local,
-  onSnooze
+  onSnooze,
+  compact = false
 }: {
   item: BotItem
   local: boolean
   onSnooze: (until: number | null) => void
+  /** An icon in the card's corner, its words in its tooltip; the menu opens towards the card. */
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLSpanElement | null>(null)
@@ -459,6 +465,18 @@ function Snooze({
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
+  if (isSnoozed(item, now) && compact) {
+    const label = local
+      ? strings.snoozedBringBack(dayLabel(item.snoozedUntil!))
+      : strings.snoozedInOrca(dayLabel(item.snoozedUntil!))
+    return local
+      ? html`<button class="icon-button small on" onClick=${() => onSnooze(null)} title=${label} aria-label=${label}>
+          <${Icon} name="clock" size=${14} />
+        </button>`
+      : html`<span class="icon-button small on static" title=${label} role="img" aria-label=${label}
+          ><${Icon} name="clock" size=${14}
+        /></span>`
+  }
   if (isSnoozed(item, now))
     return local
       ? html`<button class="quiet" onClick=${() => onSnooze(null)}>
@@ -481,17 +499,23 @@ function Snooze({
     }}
   >
     <button
-      class="quiet"
+      class=${compact ? 'icon-button small' : 'quiet'}
       ref=${trigger}
       aria-expanded=${open}
       aria-controls=${`snooze-${item.number}`}
+      aria-label=${compact ? strings.snooze : undefined}
+      title=${compact ? strings.snooze : undefined}
       onClick=${() => setOpen(!open)}
     >
-      <${Icon} name="clock" size=${13} />${strings.snooze}
+      <${Icon} name="clock" size=${compact ? 14 : 13} />${compact ? null : strings.snooze}
     </button>
     ${
       open
-        ? html`<span class="menu" id=${`snooze-${item.number}`} aria-label=${strings.snoozeMenu}>
+        ? html`<span
+            class=${`menu${compact ? ' end' : ''}`}
+            id=${`snooze-${item.number}`}
+            aria-label=${strings.snoozeMenu}
+          >
             ${snoozeChoices(now).map(
               (choice) =>
                 html`<button
@@ -526,10 +550,7 @@ function Detail({
   item,
   room,
   state,
-  onOpenChat,
   openNote,
-  snoozedHere,
-  onSnooze,
   quick,
   answers,
   onAnswer,
@@ -540,10 +561,7 @@ function Detail({
   /** The group whose room the item was raised in, by name. */
   room: string | null
   state: DetailState | undefined
-  onOpenChat: () => void
   openNote: string | null
-  snoozedHere: boolean
-  onSnooze: (until: number | null) => void
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
   quick: QuickState | undefined
   answers: Answer[] | undefined
@@ -551,7 +569,6 @@ function Detail({
   onUndo: () => void
   folds?: FocusRequest['open']
 }) {
-  const later = html`<${Snooze} item=${item} local=${snoozedHere} onSnooze=${onSnooze} />`
   const strings = t().panel
   const [explained, setExplained] = useState(false)
   // "Read more" only when three lines really cut the text, measured once it is drawn
@@ -694,18 +711,8 @@ function Detail({
           : canAnswer && decisions.length > 1 && heldCount > 0 && openIndex !== null && reopened === null
             ? html`<button class="quiet" onClick=${() => onAnswer(answersOf(held))}>${strings.sendNow}</button>`
             : null
-  const chat = item.chatId
-    ? html`<button
-        class="quiet"
-        onClick=${onOpenChat}
-        aria-label=${room ? strings.openGroupChat(room) : strings.openChatOf(item.bot)}
-      >
-        <span>${strings.openChat}</span><${Icon} name="external" size=${11} />
-      </button>`
-    : null
-  // setting aside is for what waits on you: a card the bot holds is not yours to postpone
-  const snoozable = item.status === 'needs_you' || isSnoozed(item, now)
-  const actions = html`<div class="actions">${submit}${chat}${given || !snoozable ? null : later}</div>`
+  // opening the chat and setting the card aside live in its corner, beside its age: the row under it is the answer's
+  const actions = submit ? html`<div class="actions">${submit}</div>` : null
   const sentNote =
     quick === 'sent'
       ? html`<p class="sent"><${Icon} name="check" size=${12} />${strings.sentTo(item.bot)}</p>`
@@ -1015,6 +1022,31 @@ function Row({
       </span>
     </button>
     ${
+      expanded
+        ? html`<div class="cardbar">
+            ${
+              item.chatId
+                ? html`<button
+                    class="icon-button small"
+                    onClick=${onOpenChat}
+                    title=${strings.openChat}
+                    aria-label=${room ? strings.openGroupChat(room) : strings.openChatOf(item.bot)}
+                  >
+                    <${Icon} name="chat" size=${14} />
+                  </button>`
+                : null
+            }
+            ${
+              // setting aside is for what waits on you, and not once it is answered
+              (item.status === 'needs_you' || isSnoozed(item, now)) &&
+              (quick === undefined || typeof quick !== 'string')
+                ? html`<${Snooze} item=${item} local=${snoozedHere} onSnooze=${onSnooze} compact=${true} />`
+                : null
+            }
+          </div>`
+        : null
+    }
+    ${
       triage
         ? html`<div class=${`quickbar${quick ? ' active' : ''}`}>
             ${
@@ -1071,10 +1103,7 @@ function Row({
             item=${item}
             room=${room}
             state=${detail}
-            onOpenChat=${onOpenChat}
             openNote=${openNote}
-            snoozedHere=${snoozedHere}
-            onSnooze=${onSnooze}
             quick=${quick}
             answers=${answers}
             onAnswer=${onAnswer}
