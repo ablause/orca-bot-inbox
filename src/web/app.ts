@@ -25,6 +25,13 @@ const REFRESH_EVERY_MS = 3 * 60_000
 const SEEN_KEY = 'seen'
 /** The replies a question lists before it points to the chat for the rest. */
 const MAX_REPLIES = 5
+/** The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. */
+function shownReplies<Reply extends { recommended: boolean }>(replies: Reply[]): Reply[] {
+  return [...replies.filter((reply) => reply.recommended), ...replies.filter((reply) => !reply.recommended)].slice(
+    0,
+    MAX_REPLIES
+  )
+}
 /** How long a reply sent from a row can still be taken back. */
 const UNDO_MS = 4_000
 const FIRST_READ_RETRIES = 3
@@ -51,6 +58,9 @@ const PATHS = {
   ],
   clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
   check: ['M20 6 9 17l-5-5'],
+  star: [
+    'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'
+  ],
   external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
 } as const
 
@@ -500,30 +510,74 @@ function Detail({
   const [typed, setTyped] = useState<Record<number, string>>({})
   const [sending, setSending] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [sendNote, setSendNote] = useState<string | null>(null)
+  const [sentReplies, setSentReplies] = useState<string[]>([])
   const now = Date.now()
   const decisions = state?.status === 'ready' ? state.detail.decisions : []
   const replyOf = (index: number) => (typed[index]?.trim() ? typed[index]!.trim() : (picked[index] ?? ''))
   // the panel answers what the bot asks; the chat stays one press away for anything longer
   const canAnswer = item.status === 'needs_you' && decisions.length > 0 && sending !== 'sent'
   const ready = canAnswer && decisions.every((_, index) => replyOf(index))
-  async function send(): Promise<void> {
+  async function send(replies: string[] = decisions.map((_, index) => replyOf(index))): Promise<void> {
     setSending('sending')
     setSendNote(null)
     try {
       const answer = await orca.plugin.request('item.answer', {
         number: item.number,
-        answers: decisions.map((decision, index) => ({ question: plainText(decision.question), reply: replyOf(index) }))
+        answers: decisions.map((decision, index) => ({
+          question: plainText(decision.question),
+          reply: replies[index]!
+        }))
       })
       setSending(answer.sent ? 'sent' : 'idle')
       setSendNote(answer.sent ? null : (answer.reason ?? strings.notSent))
+      if (answer.sent) setSentReplies(replies)
     } catch (failure) {
       setSending('idle')
       setSendNote(failure instanceof Error ? failure.message : String(failure))
     }
   }
+  // one question: picking is answering, as in Orca; the reply leaves after a few seconds, so a slip can be taken back
+  const lone = canAnswer && decisions.length === 1
+  const [pending, setPending] = useState<string | null>(null)
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pendingReply = useRef<string | null>(null)
+  function answerWith(reply: string): void {
+    if (pendingReply.current || sending !== 'idle') return
+    pendingReply.current = reply
+    setPending(reply)
+    pendingTimer.current = setTimeout(() => {
+      pendingReply.current = null
+      setPending(null)
+      void latestSend.current([reply])
+    }, UNDO_MS)
+  }
+  function undoAnswer(): void {
+    clearTimeout(pendingTimer.current)
+    pendingReply.current = null
+    setPending(null)
+  }
+  // folded before the delay ends, the reply chosen still leaves
+  const latestSend = useRef(send)
+  latestSend.current = send
+  useEffect(
+    () => () => {
+      clearTimeout(pendingTimer.current)
+      if (pendingReply.current) void latestSend.current([pendingReply.current])
+    },
+    []
+  )
+  const recommendedOf = (index: number) => decisions[index]?.replies.find((reply) => reply.recommended)
   const pick = (index: number, label: string) => {
+    if (lone) return answerWith(label)
     setPicked((all) => ({ ...all, [index]: label }))
     setTyped((all) => ({ ...all, [index]: '' }))
+  }
+  const sendOwn = (index: number) => {
+    if (!lone) return ready ? void send() : undefined
+    const words = typed[index]?.trim()
+    const recommended = recommendedOf(index)
+    if (words) answerWith(words)
+    else if (recommended) answerWith(plainText(recommended.label))
   }
   const ownInput = (index: number, label: string, placeholder: string, className = 'own inline') =>
     html`<input
@@ -539,25 +593,28 @@ function Detail({
         setTyped((all) => ({ ...all, [index]: value }))
       }}
       onKeyDown=${(event: KeyboardEvent) => {
-        if (event.key === 'Enter' && ready) void send()
+        if (event.key !== 'Enter' || event.isComposing) return
+        event.preventDefault()
+        sendOwn(index)
       }}
     />`
   // the keycaps look like keys only where a digit picks the reply: one question, still open to an answer
-  const keyed = canAnswer && decisions.length === 1
+  const keyed = lone && !pending
   const keyClass = `k tabular${keyed ? ' key' : ''}`
   // one question: its digits pick a reply, as the keycaps beside them promise; the next digit writes your own
-  const latestAsk = useRef({ decisions, canAnswer })
-  latestAsk.current = { decisions, canAnswer }
+  const latestAsk = useRef({ decisions, canAnswer, pick })
+  latestAsk.current = { decisions, canAnswer, pick }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const { decisions: asked, canAnswer: open } = latestAsk.current
       const target = event.target as HTMLElement
-      if (!open || asked.length !== 1 || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!open || asked.length !== 1 || event.defaultPrevented || event.repeat) return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
-      const replies = asked[0]!.replies.slice(0, MAX_REPLIES)
-      if (!replies.length || !Number.isInteger(digit) || digit < 1) return
-      if (digit <= replies.length) pick(0, plainText(replies[digit - 1]!.label))
+      const replies = shownReplies(asked[0]!.replies)
+      if (!replies.length) return
+      if (digit <= replies.length) latestAsk.current.pick(0, plainText(replies[digit - 1]!.label))
       else if (digit === replies.length + 1) document.querySelector<HTMLInputElement>('input[data-own="0"]')?.focus()
       else return
       event.preventDefault()
@@ -566,11 +623,19 @@ function Detail({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
   const single = decisions.length === 1 && replyOf(0) && !typed[0]?.trim() ? replyOf(0) : null
-  const submit = canAnswer
-    ? html`<button class="answer" disabled=${!ready || sending === 'sending'} onClick=${() => void send()}>
-        ${sending === 'sending' ? strings.sending : strings.send(single)}
-      </button>`
-    : null
+  // one question needs no Send: a pick is the answer, and Undo stands in its place while it waits
+  const submit = pending
+    ? html`<p class="pending" role="status">
+        <span>${strings.answerLeaves(pending)}</span>
+        <button class="answer" onClick=${undoAnswer} aria-label=${strings.undoLabel(pending)}>${strings.undo}</button>
+      </p>`
+    : canAnswer && !lone
+      ? html`<button class="answer" disabled=${!ready || sending === 'sending'} onClick=${() => void send()}>
+          ${sending === 'sending' ? strings.sending : strings.send(single)}
+        </button>`
+      : lone && sending === 'sending'
+        ? html`<p class="pending" role="status">${strings.sending}</p>`
+        : null
   const chat = item.chatId
     ? html`<button
         class="quiet"
@@ -623,19 +688,36 @@ function Detail({
                   </p>
                   ${
                     decision.replies.length
-                      ? html`<ol class="replies" aria-label=${strings.suggested}>
-                            ${decision.replies.slice(0, MAX_REPLIES).map((reply, at) => {
+                      ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
+                            ${shownReplies(decision.replies).map((reply, at) => {
                               const label = plainText(reply.label)
-                              const chosen = picked[index] === label && !typed[index]?.trim()
+                              // the reply that left stays checked, so the card still says what was answered
+                              const chosen =
+                                sentReplies[index] === label ||
+                                (lone
+                                  ? pending === label
+                                  : canAnswer && picked[index] === label && !typed[index]?.trim())
                               const inner = html`<span class=${keyClass} aria-hidden="true">${at + 1}</span>
-                                <span class="label">${label}</span>
-                                ${reply.recommended ? html`<span class="tag">${strings.recommended}</span>` : null}`
+                                <span class="label" title=${label}>${label}</span>
+                                ${
+                                  reply.recommended
+                                    ? html`<span
+                                        class="star"
+                                        role="img"
+                                        aria-label=${strings.recommended}
+                                        title=${strings.recommended}
+                                        ><${Icon} name="star" size=${13}
+                                      /></span>`
+                                    : null
+                                }
+                                ${chosen ? html`<span class="picked"><${Icon} name="check" size=${13} /></span>` : null}`
                               return html`<li class=${reply.recommended ? 'recommended' : ''}>
                                 ${
                                   canAnswer
                                     ? html`<button
                                         class=${`reply${chosen ? ' chosen' : ''}`}
-                                        aria-pressed=${chosen}
+                                        aria-pressed=${lone ? undefined : chosen}
+                                        disabled=${Boolean(pending) || sending === 'sending'}
                                         aria-keyshortcuts=${keyed ? String(at + 1) : undefined}
                                         onClick=${() => pick(index, label)}
                                       >
@@ -648,11 +730,22 @@ function Detail({
                             ${
                               canAnswer
                                 ? html`<li class="other">
-                                    <label class=${`reply${typed[index]?.trim() ? ' chosen' : ''}`}>
+                                    <label class=${`reply${!lone && typed[index]?.trim() ? ' chosen' : ''}`}>
                                       <span class=${keyClass} aria-hidden="true"
-                                        >${Math.min(decision.replies.length, MAX_REPLIES) + 1}</span
+                                        >${shownReplies(decision.replies).length + 1}</span
                                       >
                                       ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
+                                      ${
+                                        lone && typed[index]?.trim() && !pending
+                                          ? html`<button
+                                              class="enter"
+                                              onClick=${() => sendOwn(index)}
+                                              aria-label=${strings.send(null)}
+                                            >
+                                              <span class="k tabular key" aria-hidden="true">↵</span>
+                                            </button>`
+                                          : null
+                                      }
                                     </label>
                                   </li>`
                                 : null
