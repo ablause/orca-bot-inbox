@@ -118,24 +118,29 @@ li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--waiting); flex: none; }
 .dot.needs_you { background: var(--needs); }
 .dot.in_progress { background: var(--progress); }
-.ask-block { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px 10px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, #000 32%, var(--surface)); }
-.q { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.35; letter-spacing: -.005em; overflow-wrap: anywhere; }
+.ask-block { display: flex; flex-direction: column; gap: 8px; }
+.q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
-.replies { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
-.replies li { display: grid; grid-template-columns: 18px auto 1fr; align-items: baseline; column-gap: 8px; padding: 2px 0; font-size: 12.5px; }
-.replies .k { color: var(--muted-fg); font-size: 11px; }
-.replies li.recommended { font-weight: 600; }
-.replies li:has(.reply) { display: block; padding: 0; }
-.reply { display: grid; grid-template-columns: 18px auto 1fr; align-items: baseline; column-gap: 8px; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: none; text-align: left; font-size: 12.5px; font-weight: inherit; cursor: pointer; }
-.reply:hover { background: var(--hover); }
+/* the replies sit in one card, as Orca draws a question in its own chat: a keycap, the reply, the next keycap to write your own */
+.replies { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, #000 16%, transparent); }
+.replies li { display: block; padding: 0; font-size: 12.5px; }
+.replies li.recommended .label { font-weight: 600; }
+.reply { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--fg); text-align: left; font-size: 12.5px; font-weight: inherit; cursor: pointer; }
+.reply.static { cursor: default; }
+.reply:not(.static):hover { background: var(--hover); }
 .reply.chosen { border-color: var(--input); background: var(--hover); }
-.reply:focus-visible, .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.reply .label { overflow-wrap: anywhere; }
+.k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted-fg); font-size: 10.5px; line-height: 1; }
+.reply.chosen .k { border-color: var(--muted-fg); color: var(--fg); }
+.reply:focus-visible, .reply:focus-within, .own:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.other .reply { cursor: text; }
 .own { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }
+.own.inline { flex: 1; height: 22px; padding: 0; border: 0; font-size: 12.5px; outline: none; }
 .own::placeholder { color: var(--muted-fg); }
 .answer:disabled { opacity: .45; cursor: default; }
 .sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
-.replies .tag { color: var(--needs); font-size: 11px; font-weight: 500; }
+.replies .tag { margin-left: auto; color: var(--needs); font-size: 11px; font-weight: 500; }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .free { margin: 0; font-size: 11px; }

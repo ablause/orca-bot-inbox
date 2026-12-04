@@ -23,6 +23,8 @@ import {
 
 const REFRESH_EVERY_MS = 3 * 60_000
 const SEEN_KEY = 'seen'
+/** The replies a question lists before it points to the chat for the rest. */
+const MAX_REPLIES = 5
 /** How long a reply sent from a row can still be taken back. */
 const UNDO_MS = 4_000
 const FIRST_READ_RETRIES = 3
@@ -519,6 +521,47 @@ function Detail({
       setSendNote(failure instanceof Error ? failure.message : String(failure))
     }
   }
+  const pick = (index: number, label: string) => {
+    setPicked((all) => ({ ...all, [index]: label }))
+    setTyped((all) => ({ ...all, [index]: '' }))
+  }
+  const ownInput = (index: number, label: string, placeholder: string, className = 'own inline') =>
+    html`<input
+      class=${className}
+      data-own=${index}
+      type="text"
+      maxlength="1000"
+      aria-label=${label}
+      placeholder=${placeholder}
+      value=${typed[index] ?? ''}
+      onInput=${(event: Event) => {
+        const value = (event.target as HTMLInputElement).value
+        setTyped((all) => ({ ...all, [index]: value }))
+      }}
+      onKeyDown=${(event: KeyboardEvent) => {
+        if (event.key === 'Enter' && ready) void send()
+      }}
+    />`
+  // one question: its digits pick a reply, as the keycaps beside them promise; the next digit writes your own
+  const latestAsk = useRef({ decisions, canAnswer })
+  latestAsk.current = { decisions, canAnswer }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { decisions: asked, canAnswer: open } = latestAsk.current
+      const target = event.target as HTMLElement
+      if (!open || asked.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return
+      if (target.closest('input, textarea, select, [role="menu"]')) return
+      const digit = Number(event.key)
+      const replies = asked[0]!.replies.slice(0, MAX_REPLIES)
+      if (!Number.isInteger(digit) || digit < 1) return
+      if (digit <= replies.length) pick(0, plainText(replies[digit - 1]!.label))
+      else if (digit === replies.length + 1) document.querySelector<HTMLInputElement>('input[data-own="0"]')?.focus()
+      else return
+      event.preventDefault()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   const single = decisions.length === 1 && replyOf(0) && !typed[0]?.trim() ? replyOf(0) : null
   const submit = canAnswer
     ? html`<button class="answer" disabled=${!ready || sending === 'sending'} onClick=${() => void send()}>
@@ -578,52 +621,42 @@ function Detail({
                   ${
                     decision.replies.length
                       ? html`<ol class="replies" aria-label=${strings.suggested}>
-                            ${decision.replies.slice(0, 5).map((reply, at) => {
+                            ${decision.replies.slice(0, MAX_REPLIES).map((reply, at) => {
                               const label = plainText(reply.label)
                               const chosen = picked[index] === label && !typed[index]?.trim()
                               const inner = html`<span class="k tabular">${at + 1}</span>
-                                <span>${label}</span>
-                                ${reply.recommended ? html`<span class="tag">${strings.recommended}</span>` : html`<span></span>`}`
+                                <span class="label">${label}</span>
+                                ${reply.recommended ? html`<span class="tag">${strings.recommended}</span>` : null}`
                               return html`<li class=${reply.recommended ? 'recommended' : ''}>
                                 ${
                                   canAnswer
                                     ? html`<button
                                         class=${`reply${chosen ? ' chosen' : ''}`}
                                         aria-pressed=${chosen}
-                                        onClick=${() => {
-                                          setPicked((all) => ({ ...all, [index]: label }))
-                                          setTyped((all) => ({ ...all, [index]: '' }))
-                                        }}
+                                        onClick=${() => pick(index, label)}
                                       >
                                         ${inner}
                                       </button>`
-                                    : inner
+                                    : html`<div class="reply static">${inner}</div>`
                                 }
                               </li>`
                             })}
+                            ${
+                              canAnswer
+                                ? html`<li class="other">
+                                    <label class=${`reply${typed[index]?.trim() ? ' chosen' : ''}`}>
+                                      <span class="k tabular"
+                                        >${Math.min(decision.replies.length, MAX_REPLIES) + 1}</span
+                                      >
+                                      ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
+                                    </label>
+                                  </li>`
+                                : null
+                            }
                           </ol>
-                          ${decision.replies.length > 5 ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - 5)}</p>` : null}`
-                      : null
-                  }
-                  ${
-                    canAnswer
-                      ? html`<input
-                          class="own"
-                          type="text"
-                          maxlength="1000"
-                          aria-label=${decision.replies.length ? strings.ownAnswer : strings.yourAnswer}
-                          placeholder=${decision.replies.length ? strings.writeOwn : strings.write}
-                          value=${typed[index] ?? ''}
-                          onInput=${(event: Event) => {
-                            const value = (event.target as HTMLInputElement).value
-                            setTyped((all) => ({ ...all, [index]: value }))
-                          }}
-                          onKeyDown=${(event: KeyboardEvent) => {
-                            if (event.key === 'Enter' && ready) void send()
-                          }}
-                        />`
-                      : decision.replies.length
-                        ? null
+                          ${decision.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - MAX_REPLIES)}</p>` : null}`
+                      : canAnswer
+                        ? ownInput(index, strings.yourAnswer, strings.write, 'own')
                         : html`<p class="free muted">${strings.freeAnswer}</p>`
                   }
                 </div>`
