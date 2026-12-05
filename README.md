@@ -23,7 +23,7 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 
 ## Install
 
-Needs Orca 1.4.248 or newer, with at least one bot.
+Needs Orca 1.4.265 or newer, with at least one bot.
 
 In Orca, open Settings, then Plugins, search for **Bot Inbox** and install it. Or from a terminal:
 
