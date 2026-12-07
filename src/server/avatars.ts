@@ -3,13 +3,40 @@
 // gets them as data URLs and never touches the network.
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
+import { readEnv } from './exec'
 
 const BOTS_DIR = join(homedir(), '.orca', 'bots')
-const APP_ASSETS = ['/Applications/Orca.app', join(homedir(), 'Applications', 'Orca.app')].map((app) =>
-  join(app, 'Contents/Resources/app.asar.unpacked/out/renderer/assets')
-)
 const MASCOT = /^mascot:([A-Z]\d)$/
+
+export type AssetDirsOptions = {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+  execPath?: string
+}
+
+/** The folders Orca's mascot drawings ship in. On Windows the worker runs from the install it is part of, so that
+ *  install is tried first, then the per-user and system-wide defaults; elsewhere the two macOS app bundles remain. */
+export function appAssetDirs(options: AssetDirsOptions = {}): string[] {
+  const platform = options.platform ?? process.platform
+  const env = options.env ?? process.env
+  const execPath = options.execPath ?? process.execPath
+  if (platform === 'win32') {
+    const assets = ['resources', 'app.asar.unpacked', 'out', 'renderer', 'assets']
+    const localAppData = readEnv(env, 'LOCALAPPDATA', platform)
+    const programFiles = readEnv(env, 'ProgramFiles', platform)
+    return [
+      execPath ? win32.join(win32.dirname(execPath), ...assets) : '',
+      localAppData ? win32.join(localAppData, 'Programs', 'orca', ...assets) : '',
+      programFiles ? win32.join(programFiles, 'orca', ...assets) : ''
+    ].filter(Boolean)
+  }
+  return ['/Applications/Orca.app', join(homedir(), 'Applications', 'Orca.app')].map((app) =>
+    join(app, 'Contents/Resources/app.asar.unpacked/out/renderer/assets')
+  )
+}
+
+const APP_ASSETS = appAssetDirs()
 
 /** The mascot id each bot named in its folder wears, keyed by bot name. */
 export async function mascotsByBot(botsDir = BOTS_DIR): Promise<Map<string, string>> {
