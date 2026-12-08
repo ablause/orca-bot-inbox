@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { mascotFile, mascotsByBot } from './avatars'
+import { appAssetDirs, botAvatars, mascotFile, mascotsByBot } from './avatars'
 
 test("reads each bot's mascot from its folder and skips what is not a bot", async () => {
   const dir = await mkdtemp(join(tmpdir(), 'bots-'))
@@ -31,4 +31,57 @@ test("a computer without the bots folder or the app drawings, or a paired server
   await mkdir(join(dir, 'cofounder'))
   await writeFile(join(dir, 'cofounder', 'bot.json'), '{"name":"Cofounder","avatar":"mascot:N1"}')
   assert.deepEqual(await botAvatars(['Cofounder', 'Reviewer'], dir, [missing]), {})
+})
+
+test('resolves the install beside the Windows worker first, then the per-user and system-wide defaults', () => {
+  assert.deepEqual(
+    appAssetDirs({
+      platform: 'win32',
+      env: { LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local', ProgramFiles: 'C:\\Program Files' },
+      execPath: 'D:\\tools\\Orca.exe'
+    }),
+    [
+      'D:\\tools\\resources\\app.asar.unpacked\\out\\renderer\\assets',
+      'C:\\Users\\dev\\AppData\\Local\\Programs\\orca\\resources\\app.asar.unpacked\\out\\renderer\\assets',
+      'C:\\Program Files\\orca\\resources\\app.asar.unpacked\\out\\renderer\\assets'
+    ]
+  )
+  assert.deepEqual(appAssetDirs({ platform: 'win32', env: { localappdata: 'D:\\OrcaData' }, execPath: '' }), [
+    'D:\\OrcaData\\Programs\\orca\\resources\\app.asar.unpacked\\out\\renderer\\assets'
+  ])
+})
+
+test('keeps macOS on its two app bundles whatever the worker runs from', () => {
+  const bundles = ['/Applications/Orca.app', join(homedir(), 'Applications', 'Orca.app')]
+  assert.deepEqual(
+    appAssetDirs({ platform: 'darwin', env: {}, execPath: '/Applications/Orca.app/Contents/MacOS/Orca' }),
+    bundles.map((app) => join(app, 'Contents/Resources/app.asar.unpacked/out/renderer/assets'))
+  )
+})
+
+test('uses the first install that has the drawings, so a worker without them falls back', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'bots-'))
+  await mkdir(join(dir, 'cofounder'))
+  await writeFile(join(dir, 'cofounder', 'bot.json'), '{"name":"Cofounder","avatar":"mascot:N1"}')
+  const without = join(
+    await mkdtemp(join(tmpdir(), 'install-')),
+    'resources',
+    'app.asar.unpacked',
+    'out',
+    'renderer',
+    'assets'
+  )
+  const withDrawing = await mkdtemp(join(tmpdir(), 'install-'))
+  await writeFile(join(withDrawing, 'N1-CLSw0sqZ.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  const avatars = await botAvatars(['Cofounder'], dir, [without, withDrawing])
+  assert.deepEqual(Object.keys(avatars), ['Cofounder'])
+  assert.ok(avatars.Cofounder.startsWith('data:image/svg+xml;base64,'))
+})
+
+test('a Windows computer whose installs hold no drawings gets no avatar and no error', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'bots-'))
+  await mkdir(join(dir, 'cofounder'))
+  await writeFile(join(dir, 'cofounder', 'bot.json'), '{"name":"Cofounder","avatar":"mascot:N1"}')
+  const dirs = appAssetDirs({ platform: 'win32', env: {}, execPath: 'C:\\Nowhere\\Orca.exe' })
+  assert.deepEqual(await botAvatars(['Cofounder'], dir, dirs), {})
 })
