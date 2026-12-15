@@ -148,6 +148,7 @@ function Avatar({ name, src, size }: { name: string; src: string | null; size: n
     />`
   const initials = name
     .split(/\s+/)
+    .filter((word) => /^[\p{L}\p{N}]/u.test(word))
     .map((word) => word[0])
     .join('')
     .slice(0, 2)

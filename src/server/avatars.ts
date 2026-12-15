@@ -59,6 +59,41 @@ export async function mascotsByBot(botsDir = BOTS_DIR): Promise<Map<string, stri
   return found
 }
 
+const UPLOAD = /^upload:/
+const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif'
+}
+
+/** The picture each bot whose `bot.json` says `"avatar": "upload:<id>"` keeps beside it as `avatar.<ext>`,
+ *  as a data URL keyed by bot name. Orca stores an uploaded avatar in the bot's own folder. */
+export async function uploadsByBot(botsDir = BOTS_DIR): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  const folders = await readdir(botsDir).catch(() => [] as string[])
+  await Promise.all(
+    folders.map(async (folder) => {
+      try {
+        const bot = JSON.parse(await readFile(join(botsDir, folder, 'bot.json'), 'utf8')) as {
+          name?: unknown
+          avatar?: unknown
+        }
+        if (typeof bot.name !== 'string' || typeof bot.avatar !== 'string' || !UPLOAD.test(bot.avatar)) return
+        const files = await readdir(join(botsDir, folder))
+        const file = files.find((f) => /^avatar\.[a-z]+$/i.test(f) && IMAGE_TYPES[f.split('.')[1].toLowerCase()])
+        if (!file) return
+        const data = await readFile(join(botsDir, folder, file))
+        found.set(bot.name, `data:${IMAGE_TYPES[file.split('.')[1].toLowerCase()]};base64,${data.toString('base64')}`)
+      } catch {
+        // a folder without a readable bot.json or picture gets no upload
+      }
+    })
+  )
+  return found
+}
+
 /** `N1-<hash>.svg` in Orca's renderer assets: the tile with its background, as the bot list shows it. */
 export function mascotFile(files: readonly string[], mascot: string): string | undefined {
   return files.find((file) => new RegExp(`^${mascot}-[A-Za-z0-9_-]+\\.svg$`).test(file))
@@ -76,13 +111,20 @@ export async function botAvatars(
   botsDir = BOTS_DIR,
   appAssets: readonly string[] = APP_ASSETS
 ): Promise<Record<string, string>> {
+  const uploads = await uploadsByBot(botsDir).catch(() => new Map<string, string>())
+  const uploaded: Record<string, string> = {}
+  for (const name of names) {
+    const src = uploads.get(name)
+    if (src) uploaded[name] = src
+  }
   const mascots = await mascotsByBot(botsDir).catch(() => new Map<string, string>())
-  if (!mascots.size) return {}
+  if (!mascots.size) return uploaded
   for (const dir of appAssets) {
     const files = await readdir(dir).catch(() => null)
     if (!files) continue
-    const avatars: Record<string, string> = {}
+    const avatars: Record<string, string> = { ...uploaded }
     for (const name of names) {
+      if (avatars[name]) continue
       const mascot = mascots.get(name)
       const file = mascot && mascotFile(files, mascot)
       if (!file) continue
@@ -95,5 +137,5 @@ export async function botAvatars(
     }
     return avatars
   }
-  return {}
+  return uploaded
 }

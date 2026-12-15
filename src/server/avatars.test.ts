@@ -78,6 +78,19 @@ test('uses the first install that has the drawings, so a worker without them fal
   assert.ok(avatars.Cofounder.startsWith('data:image/svg+xml;base64,'))
 })
 
+test('a bot with an uploaded picture wears it, even when the app drawings are missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'bots-'))
+  await mkdir(join(dir, 'moko'))
+  await writeFile(join(dir, 'moko', 'bot.json'), '{"name":"Moko - CTO","avatar":"upload:337d4177a44d4c6a"}')
+  await writeFile(join(dir, 'moko', 'avatar.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  await mkdir(join(dir, 'nopic'))
+  await writeFile(join(dir, 'nopic', 'bot.json'), '{"name":"No Pic","avatar":"upload:abc"}')
+  const missing = join(tmpdir(), 'no-such-orca-assets')
+  const avatars = await botAvatars(['Moko - CTO', 'No Pic'], dir, [missing])
+  assert.deepEqual(Object.keys(avatars), ['Moko - CTO'])
+  assert.ok(avatars['Moko - CTO'].startsWith('data:image/png;base64,'))
+})
+
 test('a Windows computer whose installs hold no drawings gets no avatar and no error', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'bots-'))
   await mkdir(join(dir, 'cofounder'))
