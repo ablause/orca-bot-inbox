@@ -27,7 +27,7 @@ export function detectLanguage(): Language {
 }
 
 export function localeLanguage(locale: string): Language {
-  const tag = locale.toLowerCase().split(/[-_]/)[0]
+  const tag = locale.toLowerCase().split(/[-_.@]/)[0]
   return tag === 'ko' || tag === 'fr' ? tag : 'en'
 }
 
@@ -496,7 +496,7 @@ const ko: Strings = {
   cutAt: (count) => `${count}개까지만 표시`,
   answerBody: (number, title, answers) =>
     [
-      `봇 받은편지함에서 보낸 항목 ${number} 「${title}」에 대한 소유자의 답변입니다.`,
+      `항목 ${number} 「${title}」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.`,
       '',
       ...answers.map((answer) =>
         answers.length > 1
@@ -504,14 +504,14 @@ const ko: Strings = {
           : `질문: ${answer.question}\n답변: ${answer.reply}`
       ),
       '',
-      `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 항목 ${number}을(를) 업데이트하세요.`
+      `답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 ${number}번 항목을 업데이트하세요.`
     ].join('\n'),
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
-  readingYourAnswer: (bot, time) => `${bot}의 답변 확인 (${time} 전송)`,
+  readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
   tooltipNothing: (missing) => `봇 받은편지함 · 답변할 항목 없음${missing}`,
   tooltipWaiting: (cards, bots, missing) => `봇 받은편지함 · ${cards}${bots}${missing}`,
@@ -536,7 +536,7 @@ const ko: Strings = {
       `${group} · ${members.join(', ')}\n${needsYou ? `답변 필요 ${needsYou}개 · ` : ''}열린 항목 ${open}개`,
     groupLabel: (group, members, needsYou) =>
       `${group} 그룹: ${members.join(', ')}${needsYou ? ` · 답변 필요 ${needsYou}개` : ''}`,
-    inGroup: (bot, group) => `${group} 그룹의 ${bot}`,
+    inGroup: (bot, group) => `${bot} (${group})`,
     openGroupChat: (group) => `${group} 그룹 대화 열기`,
     linkedPrs: '연결된 풀 리퀘스트',
     prsHead: '풀 리퀘스트',
@@ -552,7 +552,7 @@ const ko: Strings = {
     snoozeMenu: '다시 표시할 시간',
     waitLine: {
       needsYou: '답변 필요',
-      answered: '답변 받음 · 아직 읽지 않음',
+      answered: '내 답변을 아직 읽지 않음',
       waiting: '대기 중',
       working: '작업 중',
       planned: '작업 예정'
@@ -582,7 +582,7 @@ const ko: Strings = {
     history: '기록',
     older: (count) => `이전 기록 ${count}개 보기`,
     you: '나',
-    newSince: '지난 방문 이후 새 항목',
+    newSince: '지난 방문 이후 새 요청',
     newPrefix: '새 항목, ',
     prOf: (ref, label) => `${ref} · ${label}`,
     undoTitle: (reply) => `「${reply}」 전송 취소 (4초)`,
@@ -601,7 +601,7 @@ const ko: Strings = {
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
     snoozeTomorrow: '내일 오전 9시까지 미루기',
     quickSent: (reply, bot, number, group) =>
-      `${bot}에게 「${reply}」 답변을 보냈습니다. 항목 #${number} 상태가 「${group}」(으)로 바뀝니다.`,
+      `${bot}에게 「${reply}」 답변을 보냈습니다. ${number}번 항목이 「${group}」 상태로 이동합니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',

@@ -322,18 +322,30 @@ test('on an English machine the bot gets its answer in English, and the status b
 })
 
 test('on a Korean machine the bot gets its answer in Korean, and the status bar and notifications speak it', async () => {
-  const { answerBody, answerItem, attentionLine, notificationOf, failedLine } = await import('./worker')
+  const { answerBody, answerItem, attentionLine, notificationOf, failedLine, withAnswers } = await import('./worker')
   await inLanguage('ko', async () => {
     assert.equal(
       answerBody(62, 'Sentry token', [{ question: '교체할까요?', reply: '네' }]),
       [
-        '봇 받은편지함에서 보낸 항목 62 「Sentry token」에 대한 소유자의 답변입니다.',
+        '항목 62 「Sentry token」에 대한 소유자의 답변입니다. 봇 받은편지함 패널에서 보냈습니다.',
         '',
         '질문: 교체할까요?\n답변: 네',
         '',
-        '답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 항목 62을(를) 업데이트하세요.'
+        '답변에 따라 진행한 뒤 이 채팅에 회신하거나 orca bot item comment 또는 set 명령으로 62번 항목을 업데이트하세요.'
       ].join('\n')
     )
+    const waitingBoard = withAnswers(
+      {
+        loadedAt: NOW,
+        failures: [],
+        groups: [],
+        avatars: {},
+        snoozedHere: [],
+        items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
+      },
+      { '1': { question: 'e1', at: NOW - 60_000 } }
+    )
+    assert.match(waitingBoard.items[0]!.waitsOn!, /^매니저의 내 답변 확인 \(.+ 전송\)$/)
     assert.match(
       answerBody(5, 'T', [
         { question: 'A?', reply: 'x' },
