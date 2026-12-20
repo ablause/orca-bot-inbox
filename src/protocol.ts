@@ -15,8 +15,13 @@ export type BotItem = {
   questionId: string | null
   /** The reply the bot recommends when it asks one question: what the row offers in one gesture. */
   quickReply: { question: string; label: string } | null
-  /** When an answer to that question left this panel, while the bot has not taken it yet. */
+  /**
+   * When an answer to that question left this panel, while the bot has not moved the item: on a
+   * waiting item it is recent, on one that needs you nothing followed it (see `hasNoNews`).
+   */
   answeredAt: number | null
+  /** The newest event anyone but the person made on the item, a bot's comment included. */
+  lastEvent: string | null
   createdAt: number
   /** The chat the item belongs to, whose workspace a press opens. */
   chatId: string | null

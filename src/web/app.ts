@@ -10,8 +10,10 @@ import {
   askOf,
   buildView,
   DEFAULT_OPEN,
+  hasNoNews,
   isSnoozed,
   moreLabel,
+  noNewsLine,
   prSummary,
   snoozeChoices,
   type BotChip,
@@ -537,8 +539,10 @@ function Snooze({
 }
 
 /** The detail's first line after the bot's name: what the bot does with the card now. */
-function waitLine(item: BotItem): string {
+function waitLine(item: BotItem, now: number): string {
   const line = t().panel.waitLine
+  const noNews = noNewsLine(item, now)
+  if (noNews) return `· ${noNews}`
   if (item.status === 'needs_you') return line.needsYou
   if (item.status === 'waiting') return item.answeredAt ? line.answered : line.waiting
   if (item.status === 'in_progress') return line.working
@@ -587,7 +591,7 @@ function Detail({
   // the answer, once given, belongs to the panel: it leaves after the undo delay even if this card folds
   const given = quick !== undefined && typeof quick === 'string'
   const failed = quick !== undefined && typeof quick !== 'string' ? quick.error : null
-  const canAnswer = item.status === 'needs_you' && decisions.length > 0 && !given
+  const canAnswer = item.status === 'needs_you' && !hasNoNews(item) && decisions.length > 0 && !given
   // per question, the reply held for it, picked or typed; the rest stays open
   const [held, setHeld] = useState<Record<number, string>>(() =>
     Object.fromEntries(
@@ -743,7 +747,7 @@ function Detail({
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
       <p class="who">
         <span class=${`dot ${item.status}`}></span
-        ><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item)}
+        ><span><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item, now)}</span>
       </p>
       ${
         asks
@@ -959,7 +963,8 @@ function Row({
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
-  const ask = askOf(item)
+  const noNews = noNewsLine(item, now)
+  const ask = noNews ?? askOf(item)
   // the pull request that most needs a look stands for all of them on the row
   const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
   const leadSummary = lead ? prSummary(lead) : null
@@ -973,7 +978,7 @@ function Row({
       class="item"
       data-number=${item.number}
       aria-expanded=${expanded}
-      title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
+      title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}${noNews && item.question ? `\n${item.question}` : ''}`}
       onClick=${onToggle}
     >
       <${Avatar} name=${item.bot} src=${avatar} size=${28} />
@@ -986,7 +991,7 @@ function Row({
         >
         ${
           !expanded && (by || ask)
-            ? html`<span class="ask clamp1"
+            ? html`<span class=${noNews ? 'ask clamp2 no-news' : 'ask clamp1'}
                 >${by ? html`<span class="by">${by}</span>` : null}${by && ask ? ' · ' : ''}${ask ?? ''}</span
               >`
             : null
@@ -1074,16 +1079,25 @@ function Row({
                                 title=${(quick as { error: string }).error}
                                 >!</span
                               >`
-                            : item.quickReply
+                            : noNews && item.chatId
                               ? html`<button
-                                  class="icon-button small send"
-                                  onClick=${onQuick}
-                                  data-tip=${strings.replyTip(item.quickReply.label, item.bot)}
-                                  aria-label=${strings.replyLabel(item.quickReply.label, item.bot)}
+                                  class="icon-button small"
+                                  onClick=${onOpenChat}
+                                  title=${strings.openChat}
+                                  aria-label=${room ? strings.openGroupChat(room) : strings.openChatOf(item.bot)}
                                 >
-                                  <${Icon} name="check" size=${14} />
+                                  <${Icon} name="chat" size=${14} />
                                 </button>`
-                              : null
+                              : item.quickReply
+                                ? html`<button
+                                    class="icon-button small send"
+                                    onClick=${onQuick}
+                                    data-tip=${strings.replyTip(item.quickReply.label, item.bot)}
+                                    aria-label=${strings.replyLabel(item.quickReply.label, item.bot)}
+                                  >
+                                    <${Icon} name="check" size=${14} />
+                                  </button>`
+                                : null
                         }
                         <button
                           class="icon-button small"
@@ -1281,10 +1295,11 @@ export function App() {
   const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
   const quickKey = (item: BotItem) => `${item.number}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const [announce, setAnnounce] = useState<string | null>(null)
-  function say(text: string): void {
-    setAnnounce(text)
-    setTimeout(() => setAnnounce((current) => (current === text ? null : current)), 6_000)
+  const [announce, setAnnounce] = useState<{ text: string; failed: boolean } | null>(null)
+  function say(text: string, failed = false): void {
+    const said = { text, failed }
+    setAnnounce(said)
+    setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
   }
   /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
   function quickAnswer(item: BotItem, answers?: Answer[]): void {
@@ -1367,11 +1382,17 @@ export function App() {
 
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
+    const refused = (text: string) => {
+      setOpenNote({ number: item.number, text })
+      // a folded row has no room for the note
+      if (latest.current.expanded !== item.number) say(text, true)
+    }
     try {
       const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot })
-      setOpenNote(answer.opened ? null : { number: item.number, text: answer.reason ?? t().panel.chatNotOpened })
+      if (answer.opened) setOpenNote(null)
+      else refused(answer.reason ?? t().panel.chatNotOpened)
     } catch (failure) {
-      setOpenNote({ number: item.number, text: failure instanceof Error ? failure.message : String(failure) })
+      refused(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -1568,7 +1589,9 @@ export function App() {
           </dl>`
         : null
     }
-    <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
+    <p class=${`announce${announce?.failed ? ' failed' : ''}`} role="status" aria-live="polite">
+      ${announce?.text ?? ''}
+    </p>
     <${BotStrip}
       bots=${view.bots}
       teams=${view.teams}
@@ -1603,7 +1626,8 @@ export function App() {
                   openNote,
                   foldsOpen,
                   fresh: isFresh,
-                  quick: (item: BotItem) => quick[quickKey(item)],
+                  // what this session sent is settled once nothing followed it: the card then only offers the chat
+                  quick: (item: BotItem) => (hasNoNews(item) ? undefined : quick[quickKey(item)]),
                   answers: (item: BotItem) => quickAnswers[quickKey(item)],
                   onQuick: quickAnswer,
                   onUndo: undoQuick,

@@ -1,11 +1,12 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
-// and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
+// and notify what newly does. It changes and closes nothing; it stores the snoozes and the answers sent.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isSnoozed, toBotItem } from './items.ts'
+import { hasNoNews, isSnoozed, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
+import { answerStore, type Answered } from './server/answers.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -197,13 +198,19 @@ export async function answerItem(
   answers: readonly Answer[],
   alreadyAnswered: string | null = null,
   environment: Environment = null
-): Promise<{ sent: boolean; reason?: string; question?: string }> {
+): Promise<{ sent: boolean; reason?: string; question?: string; event?: string | null }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
     .filter((answer) => answer.reply)
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
-    item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
+    item?: {
+      status?: unknown
+      title?: unknown
+      owner?: { name?: unknown }
+      question?: { eventId?: unknown } | null
+      othersLastEventId?: unknown
+    }
   }>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
@@ -233,7 +240,8 @@ export async function answerItem(
       environment
     )
   )
-  return { sent: true, question }
+  // read before the answer left: whatever the bot does with it comes after
+  return { sent: true, question, event: typeof item.othersLastEventId === 'string' ? item.othersLastEventId : null }
 }
 
 type OpenWorkspace = (workspaceId: string) => Promise<unknown>
@@ -304,18 +312,23 @@ export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board 
   return { ...board, items, snoozedHere }
 }
 
-/** Answers sent from this panel, by item number: the question they answered and when they left. */
-export type Answered = Record<string, { question: string; at: number }>
+/** How long an answer may stay without any change on its item before the item comes back to you. */
+export const NO_NEWS_MS = 30 * 60_000
 
 /**
  * An item whose current question this panel already answered waits on its bot, not on you, until
- * the bot moves it or asks something else; then the record no longer matches and is ignored.
+ * the bot moves it or asks something else; then the record no longer matches and is ignored. With
+ * nothing new on the item for `NO_NEWS_MS`, not even a comment, it needs you again, to look into
+ * rather than to answer twice.
  */
-export function withAnswers(board: Board, answered: Answered): Board {
+export function withAnswers(board: Board, answered: Answered, now: number): Board {
   const items = board.items.map((item) => {
     const sent = answered[String(item.number)]
     if (!sent || item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
       return item
+    // an answer kept by an older version has no event to compare with: nothing can be said of it
+    if (now - sent.at >= NO_NEWS_MS && typeof sent.event === 'string' && sent.event === item.lastEvent)
+      return { ...item, answeredAt: sent.at, quickReply: null }
     return {
       ...item,
       status: 'waiting' as const,
@@ -381,7 +394,11 @@ export function nextKnown(
 /** One notification for one arrival, a single summary for several. */
 export function notificationOf(items: readonly BotItem[]): { title: string; body: string } | null {
   if (!items.length) return null
-  if (items.length === 1) return { title: t().notifyOne(items[0]!.bot), body: `${items[0]!.number} ${items[0]!.title}` }
+  if (items.length === 1) {
+    const item = items[0]!
+    const title = hasNoNews(item) ? t().notifyNoNews(item.bot) : t().notifyOne(item.bot)
+    return { title, body: `${item.number} ${item.title}` }
+  }
   const bots = [...new Set(items.map((item) => item.bot))]
   return { title: t().notifyMany(items.length), body: bots.join(', ') }
 }
@@ -401,7 +418,6 @@ const POLL_MS = 45_000
 const SETTLE_MS = 3_000
 const FRESH_MS = 15_000
 const SNOOZES_KEY = 'snoozes'
-const ANSWERS_KEY = 'answers'
 const STATUS_ITEM = 'needs-you'
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -415,10 +431,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // as the last read found them: where a group's room opens is never sent to the panel
   let groups: StoredGroup[] = []
 
-  async function answered(): Promise<Answered> {
-    const stored = await orca.storage.get(ANSWERS_KEY).catch(() => null)
-    return stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Answered) : {}
-  }
+  const sentAnswers = answerStore(orca.storage)
 
   async function snoozes(): Promise<Snoozes> {
     const stored = await orca.storage.get(SNOOZES_KEY).catch(() => null)
@@ -429,15 +442,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
-    const board = withAnswers(withSnoozes(raw, await snoozes(), now), await answered())
+    const board = withAnswers(withSnoozes(raw, await snoozes(), now), await sentAnswers.read(), now)
     latest = board
     const waiting = waitingOnYou(board, now)
     const unread = board.failures.map((failure) => failure.bot)
     await orca.host
       .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread) })
       .catch(() => undefined)
-    const note = notificationOf(arrivals(known, waiting))
-    known = nextKnown(known, waiting, unread)
+    const unfollowed = await sentAnswers.claimNotices(waiting.filter(hasNoNews))
+    // an answer left without news is notified on its own count, so a new question on its item still is news
+    const asking = waiting.filter((item) => !hasNoNews(item))
+    const note = notificationOf([...unfollowed, ...arrivals(known, asking)])
+    known = nextKnown(known, asking, unread)
     if (note) await orca.host.call('notifications.show', note).catch(() => undefined)
     const print = fingerprint(board)
     if (print !== shown) {
@@ -493,7 +509,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
-    const sent = await answered()
+    const sent = await sentAnswers.read()
     const result = await answerItem(
       orcaCli,
       number,
@@ -502,11 +518,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       await where({ bot, number })
     )
     if (result.sent && result.question) {
-      // only what still matches an open question is kept, so the store never grows
-      const open = new Map((latestRead?.items ?? []).map((item) => [String(item.number), item.questionId]))
-      const kept = Object.fromEntries(Object.entries(sent).filter(([key, entry]) => open.get(key) === entry.question))
-      kept[String(number)] = { question: result.question, at: Date.now() }
-      await orca.storage.set(ANSWERS_KEY, kept)
+      await sentAnswers.record(
+        number,
+        { question: result.question, at: Date.now(), event: result.event ?? null },
+        latestRead?.items ?? []
+      )
       if (latestRead) await publish(latestRead)
     }
     // the bot picks it up within seconds: read again soon so the card leaves Needs you

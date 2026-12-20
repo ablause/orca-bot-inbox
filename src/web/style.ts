@@ -91,6 +91,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
 .item .number { color: var(--muted-fg); font-weight: 400; margin-right: 5px; }
 .item .ask { margin: 2px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
+.item .ask.no-news { color: var(--fg); font-weight: 500; }
 .item .by { color: var(--fg); opacity: .8; }
 .item .side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding-top: 1px; }
 .item .age { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
@@ -241,6 +242,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .icon-button.undo { width: auto; padding: 0 6px; font-size: 11px; color: var(--fg); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
+.announce.failed { color: var(--destructive); }
 .announce:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .quickbar { transition-duration: 0s; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }

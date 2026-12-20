@@ -1,8 +1,8 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
+import { ageLabel, applyFilters, choices, groupItems, hasNoNews, isSnoozed, needsYou, whenLabel } from '../items'
 import { language, t } from '../i18n'
 
-export { isSnoozed }
+export { hasNoNews, isSnoozed }
 import type { Board, BotItem, ItemStatus, LinkedPr } from '../protocol'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
@@ -151,6 +151,10 @@ export function buildView(board: Board, chosen: Choices): View {
     empty: groups.length ? null : board.items.length ? 'filtered' : 'none'
   }
 }
+
+/** That nothing followed the person's answer, and how long ago it left; null for any other item. */
+export const noNewsLine = (item: BotItem, now: number): string | null =>
+  hasNoNews(item) ? t().noNews(ageLabel(item.answeredAt, now)) : null
 
 /** What a row says it waits on: the bot's question, else its waits-on note. */
 export function askOf(item: BotItem): string | null {

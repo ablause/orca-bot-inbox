@@ -33,6 +33,7 @@ export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotIte
     snoozedUntil: null,
     questionId: null,
     answeredAt: null,
+    lastEvent: null,
     quickReply: null,
     ...fields
   }

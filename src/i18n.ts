@@ -84,6 +84,7 @@ const en = {
   oldestFor: (age: string) => `Oldest one waiting for ${age}.`,
   oldestSince: (date: string) => `Oldest one waiting since ${date}.`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
+  noNews: (age: string) => `No news since your answer, ${age} ago`,
   more: (hidden: number) => `Show ${hidden} more`,
   pr: {
     failing: 'checks failing',
@@ -128,6 +129,7 @@ const en = {
   tooltipFailed: (reason: string) => `Bot Inbox: could not read the bots (${reason})`,
   notifyOne: (bot: string) => `${bot} needs you`,
   notifyMany: (count: number) => `${count} new items need you`,
+  notifyNoNews: (bot: string) => `${bot}: no news since your answer`,
 
   fields: { title: 'title', description: 'description', doneMeans: 'done criteria', status: 'status' } as Record<
     string,
@@ -287,6 +289,7 @@ const fr: Strings = {
   oldestFor: (age) => `La plus ancienne depuis ${age}.`,
   oldestSince: (date) => `La plus ancienne depuis le ${date}.`,
   waitsOn: (note) => `Attend : ${note}`,
+  noNews: (age) => `Pas de nouvelles depuis ta réponse, il y a ${age}`,
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
   pr: {
     failing: 'checks en échec',
@@ -330,6 +333,7 @@ const fr: Strings = {
   tooltipFailed: (reason) => `Bot Inbox : lecture impossible (${reason})`,
   notifyOne: (bot) => `${bot} a besoin de toi`,
   notifyMany: (count) => `${count} nouvelles cartes t'attendent`,
+  notifyNoNews: (bot) => `${bot} : pas de nouvelles depuis ta réponse`,
 
   fields: { title: 'titre', description: 'description', doneMeans: 'critère de fin', status: 'statut' },
   movedAfterAnswer: (to) => `Passée en ${to} après ta réponse`,
@@ -475,6 +479,7 @@ const ko: Strings = {
   oldestFor: (age) => `가장 오래 기다린 항목은 ${age}째 대기 중입니다.`,
   oldestSince: (date) => `가장 오래된 항목은 ${date}부터 대기 중입니다.`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
+  noNews: (age) => `내 답변 이후 소식 없음 (${age} 전)`,
   more: (hidden) => `${hidden}개 더 보기`,
   pr: {
     failing: '검사 실패',
@@ -518,6 +523,7 @@ const ko: Strings = {
   tooltipFailed: (reason) => `봇 받은편지함 · 봇을 읽지 못했습니다 (${reason})`,
   notifyOne: (bot) => `${bot}에게 답변이 필요합니다`,
   notifyMany: (count) => `답변할 새 항목 ${count}개`,
+  notifyNoNews: (bot) => `${bot}: 내 답변 이후 소식 없음`,
 
   fields: { title: '제목', description: '설명', doneMeans: '완료 기준', status: '상태' },
   movedAfterAnswer: (to) => `답변 후 상태 변경 · ${to}`,

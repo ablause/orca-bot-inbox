@@ -186,14 +186,16 @@ test('an answer goes to the chat that owns the item, only while the item still w
           status,
           title: 'Jeton Sentry',
           owner: { name: 'Security Officer' },
-          question: { eventId: 'e1066' }
+          question: { eventId: 'e1066' },
+          othersLastEventId: 'e1070'
         }
       })
     return envelope({ sent: true })
   }
   assert.deepEqual(await answerItem(runner, 62, [{ question: 'Tu les changes ?', reply: '  Oui\u0007 ' }]), {
     sent: true,
-    question: 'e1066'
+    question: 'e1066',
+    event: 'e1070'
   })
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.deepEqual(send.slice(0, 10), [
@@ -254,7 +256,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
       item({ number: 3, questionId: 'e3' })
     ]
   }
-  const shown = withAnswers(board, { '1': { question: 'e1', at }, '2': { question: 'e2', at } })
+  const shown = withAnswers(board, { '1': { question: 'e1', at }, '2': { question: 'e2', at } }, NOW)
   assert.deepEqual(
     shown.items.map((row) => [row.number, row.status, row.answeredAt]),
     [
@@ -343,7 +345,8 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         snoozedHere: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
-      { '1': { question: 'e1', at: NOW - 60_000 } }
+      { '1': { question: 'e1', at: NOW - 60_000 } },
+      NOW
     )
     assert.match(waitingBoard.items[0]!.waitsOn!, /^매니저의 내 답변 확인 \(.+ 전송\)$/)
     assert.match(
@@ -459,7 +462,8 @@ test("an item of a paired server's bot is shown and answered on that server", as
   calls.length = 0
   assert.deepEqual(await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }], null, 'build-mac'), {
     sent: true,
-    question: 'e7'
+    question: 'e7',
+    event: null
   })
   assert.deepEqual(calls[0], ['bot', 'item', 'show', '76', '--environment', 'build-mac', '--json'])
   const send = calls.find((args) => args[0] === 'orchestration')!

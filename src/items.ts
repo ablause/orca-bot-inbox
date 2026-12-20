@@ -10,6 +10,10 @@ const OPEN = new Set<string>(STATUSES)
 /** Set aside and not back yet: out of what waits on you until its day comes. */
 export const isSnoozed = (item: BotItem, now: number) => item.snoozedUntil !== null && item.snoozedUntil > now
 
+/** Answered from this panel a while ago, with nothing from the bot since: back with what needs you. */
+export const hasNoNews = (item: BotItem): item is BotItem & { answeredAt: number } =>
+  item.status === 'needs_you' && item.answeredAt !== null
+
 const MONTH_NAMES = [
   'janvier',
   'février|fevrier',
@@ -178,6 +182,7 @@ type RawItem = {
   chat?: { id?: unknown } | null
   links?: unknown
   snoozedUntil?: unknown
+  othersLastEventId?: unknown
 }
 
 type RawLink = {
@@ -245,6 +250,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     question,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
     answeredAt: null,
+    lastEvent: typeof raw.othersLastEventId === 'string' ? raw.othersLastEventId : null,
     quickReply: status === 'needs_you' ? quickReplyOf(raw.question) : null,
     waitsOn,
     createdAt,
@@ -257,10 +263,12 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
 }
 
 /**
- * Items with a deadline first, the nearest first, an "échéance" that names no day after every
+ * An answer left without news first, the oldest answer first. Then items with a deadline, the nearest first, an "échéance" that names no day after every
  * dated one; then the oldest. The number breaks a tie so the order never flickers.
  */
 export function compareItems(a: BotItem, b: BotItem): number {
+  if (hasNoNews(a) !== hasNoNews(b)) return hasNoNews(a) ? -1 : 1
+  if (hasNoNews(a) && hasNoNews(b) && a.answeredAt !== b.answeredAt) return a.answeredAt - b.answeredAt
   if (!a.deadline !== !b.deadline) return a.deadline ? -1 : 1
   if (a.deadline && b.deadline) {
     const gap = (a.deadline.at ?? Number.MAX_SAFE_INTEGER) - (b.deadline.at ?? Number.MAX_SAFE_INTEGER)

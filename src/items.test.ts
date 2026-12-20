@@ -104,6 +104,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     title: 'Kinkslap : envoyer les e-mails',
     createdAt: NOW - 3 * DAY,
     description: 'not shown',
+    othersLastEventId: 'e901',
     chat: { id: 'chat-9' },
     question: {
       text: 'Long context\n\nComment je déclare ?\n   - Plus tard',
@@ -127,6 +128,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     snoozedUntil: null,
     questionId: null,
     answeredAt: null,
+    lastEvent: 'e901',
     quickReply: null
   })
   assert.equal(toBotItem('Cofounder', { ...raw, status: 'done' }), null)
