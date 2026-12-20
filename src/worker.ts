@@ -400,7 +400,9 @@ export function notificationOf(items: readonly BotItem[]): { title: string; body
     return { title, body: `${item.number} ${item.title}` }
   }
   const bots = [...new Set(items.map((item) => item.bot))]
-  return { title: t().notifyMany(items.length), body: bots.join(', ') }
+  // an answer left without news is no new item
+  const title = items.some(hasNoNews) ? t().needYou(items.length) : t().notifyMany(items.length)
+  return { title, body: bots.join(', ') }
 }
 
 /** What a read changed, without the time it was made: a panel hears of a change, not of every read. */
@@ -521,7 +523,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await sentAnswers.record(
         number,
         { question: result.question, at: Date.now(), event: result.event ?? null },
-        latestRead?.items ?? []
+        latestRead
       )
       if (latestRead) await publish(latestRead)
     }

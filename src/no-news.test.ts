@@ -53,6 +53,7 @@ test('it says so in the three languages, with how long ago, on the card and in t
   const [marked] = withAnswers(board([asked()]), answeredAgo(34), NOW).items as [BotItem]
   assert.equal(noNewsLine(marked, NOW), 'Pas de nouvelles depuis ta réponse, il y a 34 min')
   assert.equal(notificationOf([marked])?.title, 'Cofounder : pas de nouvelles depuis ta réponse')
+  assert.equal(notificationOf([marked, item({ number: 6 })])?.title, "2 cartes t'attendent")
   await inLanguage('en', () => {
     assert.equal(noNewsLine(marked, NOW), 'No news since your answer, 34m ago')
     assert.equal(notificationOf([marked])?.title, 'Cofounder: no news since your answer')
@@ -99,12 +100,19 @@ test('an answer sent while a notice is being written loses neither, and a failed
   const store = answerStore(storage)
   const sent = { question: 'e9', at: NOW, event: 'e9' }
   const items = [asked(), item({ number: 6, questionId: 'e9' })]
-  const [due] = await Promise.all([store.claimNotices([items[0]!]), store.record(6, sent, items)])
+  const [due] = await Promise.all([store.claimNotices([items[0]!]), store.record(6, sent, board(items))])
   assert.deepEqual(
     due.map((row) => row.number),
     [5]
   )
   assert.deepEqual(await store.read(), { '5': { ...answeredAgo(60)['5'], notified: true }, '6': sent })
+
+  // a bot that could not be read keeps its answers; one read without the item has closed it
+  const unread = { ...board([items[1]!]), failures: [{ bot: 'Cofounder', reason: 'timeout' }] }
+  await store.record(6, sent, unread)
+  assert.deepEqual(Object.keys(await store.read()), ['5', '6'])
+  await store.record(6, sent, board([items[1]!]))
+  assert.deepEqual(Object.keys(await store.read()), ['6'])
 
   const full = { ...storageOf(answeredAgo(60)), set: () => Promise.reject(new Error('disk full')) }
   assert.deepEqual(await answerStore(full).claimNotices([asked()]), [])
@@ -136,7 +144,7 @@ test('the worker notifies an answer left without news once, across refreshes and
     let refresh = () => {}
     const read = async (from: number) => {
       while (bars.length === from) await new Promise((done) => setTimeout(done, 5))
-      // the notification follows the status bar in the same read
+      // the notification follows the status bar in the same read, with no timer or disk in between
       await new Promise((done) => setTimeout(done, 50))
     }
     const from = bars.length

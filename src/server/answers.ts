@@ -1,5 +1,5 @@
 // The answers sent from this panel, kept in the plugin's own storage so a restart forgets none.
-import type { BotItem } from '../protocol.ts'
+import type { Board, BotItem } from '../protocol.ts'
 
 /** An answer sent from this panel: the question it answered, when it left, and where its item stood. */
 export type SentAnswer = {
@@ -36,12 +36,17 @@ export function answerStore(storage: Storage) {
 
   return {
     read,
-    /** Keeps an answer that left, and only the others still matching an open question, so the store never grows. */
-    record: (number: number, answer: SentAnswer, items: readonly BotItem[]) =>
+    /**
+     * Keeps an answer that left, and only the others still matching an open question, so the store
+     * never grows. An item missing from a read that failed for some bot may still be open: kept too.
+     */
+    record: (number: number, answer: SentAnswer, board: Pick<Board, 'items' | 'failures'> | null) =>
       inTurn(async () => {
-        const open = new Map(items.map((item) => [String(item.number), item.questionId]))
+        const open = new Map((board?.items ?? []).map((item) => [String(item.number), item.questionId]))
         const kept = Object.fromEntries(
-          Object.entries(await read()).filter(([key, entry]) => open.get(key) === entry.question)
+          Object.entries(await read()).filter(([key, entry]) =>
+            open.has(key) ? open.get(key) === entry.question : !board || board.failures.length > 0
+          )
         )
         await storage.set(ANSWERS_KEY, { ...kept, [String(number)]: answer })
       }),
