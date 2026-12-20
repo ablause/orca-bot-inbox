@@ -85,6 +85,7 @@ const en = {
   oldestSince: (date: string) => `Oldest one waiting since ${date}.`,
   waitsOn: (note: string) => `Waiting on: ${note}`,
   noNews: (age: string) => `No news since your answer, ${age} ago`,
+  noNewsChip: 'No news',
   more: (hidden: number) => `Show ${hidden} more`,
   pr: {
     failing: 'checks failing',
@@ -290,6 +291,7 @@ const fr: Strings = {
   oldestSince: (date) => `La plus ancienne depuis le ${date}.`,
   waitsOn: (note) => `Attend : ${note}`,
   noNews: (age) => `Pas de nouvelles depuis ta réponse, il y a ${age}`,
+  noNewsChip: 'Sans nouvelles',
   more: (hidden) => (hidden === 1 ? "Voir l'autre carte" : `Voir les ${hidden} autres`),
   pr: {
     failing: 'checks en échec',
@@ -480,6 +482,7 @@ const ko: Strings = {
   oldestSince: (date) => `가장 오래된 항목은 ${date}부터 대기 중입니다.`,
   waitsOn: (note) => `기다리는 내용: ${note}`,
   noNews: (age) => `내 답변 이후 소식 없음 (${age} 전)`,
+  noNewsChip: '소식 없음',
   more: (hidden) => `${hidden}개 더 보기`,
   pr: {
     failing: '검사 실패',

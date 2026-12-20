@@ -152,9 +152,57 @@ export function buildView(board: Board, chosen: Choices): View {
   }
 }
 
-/** That nothing followed the person's answer, and how long ago it left; null for any other item. */
+/** That nothing followed the person's answer, and how long ago it left: the chip's tooltip and the
+ * unfolded card; null for any other item. */
 export const noNewsLine = (item: BotItem, now: number): string | null =>
   hasNoNews(item) ? t().noNews(ageLabel(item.answeredAt, now)) : null
+
+/**
+ * The one chip under a row's age, so a row is never taller than its two lines of text. The first
+ * that applies wins: snoozed; an answer left without news, since the row then shows a question
+ * already answered and only this says why it is back; an overdue deadline; failing checks; a
+ * deadline; the state of the pull request that most needs a look. The others stay in its tooltip
+ * and in the unfolded card, which shows no snooze, no-news or pull request chip of its own.
+ */
+export function rowChip(
+  item: BotItem,
+  now: number,
+  expanded = false
+): { tone: '' | 'no-news' | 'overdue' | 'danger' | 'success' | 'muted'; text: string; title: string | null } | null {
+  const strings = t()
+  if (isSnoozed(item, now))
+    return expanded
+      ? null
+      : { tone: '', text: strings.panel.snoozedUntil(strings.dayLabel(item.snoozedUntil!)), title: null }
+  const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
+  const summary = lead ? prSummary(lead) : null
+  const noNews = noNewsLine(item, now)
+  const title =
+    [
+      noNews,
+      item.deadline?.label,
+      ...item.prs.map((pr) => strings.panel.prOf(`${pr.repo}#${pr.number}`, prSummary(pr).label))
+    ]
+      .filter(Boolean)
+      .join('\n') || null
+  const pr =
+    lead && summary && !expanded
+      ? { tone: summary.tone, text: `PR ${summary.label}${item.prs.length > 1 ? ` +${item.prs.length - 1}` : ''}` }
+      : null
+  const due = item.deadline
+    ? { tone: item.deadline.overdue ? ('overdue' as const) : ('' as const), text: item.deadline.label }
+    : null
+  // unfolded, the card says it in full under the title
+  const chip =
+    noNews && !expanded
+      ? { tone: 'no-news' as const, text: strings.noNewsChip }
+      : due?.tone === 'overdue'
+        ? due
+        : pr?.tone === 'danger'
+          ? pr
+          : (due ?? pr)
+  return chip ? { ...chip, title } : null
+}
 
 /** What a row says it waits on: the bot's question, else its waits-on note. */
 export function askOf(item: BotItem): string | null {

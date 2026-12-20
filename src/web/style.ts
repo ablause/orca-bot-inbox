@@ -87,11 +87,10 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(62px, max-content); gap: 10px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
 .item:hover { background: var(--hover); }
 .item.copied { background: color-mix(in srgb, var(--success) 14%, transparent); }
-.item .text, .item .title:not(.clamp1), .item .ask:not(.clamp1, .clamp2) { display: block; }
+.item .text, .item .title:not(.clamp1), .item .ask:not(.clamp1) { display: block; }
 .item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
 .item .number { color: var(--muted-fg); font-weight: 400; margin-right: 5px; }
 .item .ask { margin: 2px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
-.item .ask.no-news { color: var(--fg); font-weight: 500; }
 .item .by { color: var(--fg); opacity: .8; }
 .item .side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding-top: 1px; }
 .item .age { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
@@ -99,6 +98,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .chip.overdue { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
 .chip.danger { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
 .chip.success { border-color: transparent; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--fg); }
+.chip.no-news { border-color: transparent; background: color-mix(in srgb, var(--needs) 22%, transparent); color: var(--fg); }
 .chip.muted { background: none; color: var(--muted-fg); }
 .more { margin: 2px 0 0 44px; font-weight: 500; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; text-align: left; cursor: pointer; align-self: flex-start; }
 .more:hover { background: var(--hover); color: var(--fg); }

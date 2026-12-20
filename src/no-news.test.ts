@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { Board, BotItem } from './protocol'
 import { answerStore, type Answered } from './server/answers'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
-import { buildView, DEFAULT_OPEN, noNewsLine } from './web/view'
+import { askOf, buildView, DEFAULT_OPEN, noNewsLine, rowChip } from './web/view'
 import { attentionLine, notificationOf, waitingOnYou, withAnswers, withSnoozes } from './worker'
 
 const MINUTE = 60_000
@@ -30,26 +30,50 @@ const groupsOf = (shown: Board) =>
     group.rows.map((row) => row.number)
   ])
 
-test('an answer waits 29 minutes on its bot, then at 30 leads what needs you, a deadline included', () => {
-  const overdue = item({ number: 1, deadline: { label: 'Le 20/11', at: NOW - DAY, overdue: true } })
-  const raw = board([overdue, asked()])
+test('an answer waits 29 minutes on its bot, then at 30 is back in Needs you at its usual place', () => {
+  const older = item({ number: 1, createdAt: NOW - 3 * DAY })
+  const raw = board([older, asked()])
   assert.deepEqual(groupsOf(withAnswers(raw, answeredAgo(29), NOW)), [
     ['needs_you', [1]],
     ['waiting', [5]]
   ])
   const late = withAnswers(raw, answeredAgo(30), NOW)
-  assert.deepEqual(groupsOf(late), [['needs_you', [5, 1]]])
+  // sorted like any other item: the older one stays first, nothing jumps to the top
+  assert.deepEqual(groupsOf(late), [['needs_you', [1, 5]]])
   assert.equal(attentionLine(waitingOnYou(late, NOW)).text, 'Bots 2')
-  // the oldest answer left without news leads the others
-  const two = withAnswers(
-    board([asked(), asked({ number: 6 })]),
-    { ...answeredAgo(40), '6': { question: 'e1', at: NOW - 90 * MINUTE, event: 'e2' } },
-    NOW
-  )
-  assert.deepEqual(groupsOf(two), [['needs_you', [6, 5]]])
 })
 
-test('it says so in the three languages, with how long ago, on the card and in the notification', async () => {
+test("the row keeps the bot's question and says it with a chip, ahead of any chip but a snooze's", async () => {
+  const marked = (fields: Partial<BotItem> = {}) => withAnswers(board([asked(fields)]), answeredAgo(34), NOW).items[0]!
+  const overdue = { deadline: { label: 'Le 20/11', at: NOW - DAY, overdue: true } }
+  const failing = {
+    prs: [
+      {
+        repo: 'a/b',
+        number: 3,
+        url: 'https://github.com/a/b/pull/3',
+        title: null,
+        state: 'open' as const,
+        checks: 'failure' as const
+      }
+    ]
+  }
+  assert.equal(askOf(marked()), 'Publier ?')
+  assert.deepEqual(rowChip(marked({ ...overdue, ...failing }), NOW), {
+    tone: 'no-news',
+    text: 'Sans nouvelles',
+    title: 'Pas de nouvelles depuis ta réponse, il y a 34 min\nLe 20/11\na/b#3 : checks en échec'
+  })
+  // unfolded, the card says it in full: the deadline keeps its chip
+  assert.equal(rowChip(marked(overdue), NOW, true)?.text, 'Le 20/11')
+  // once the bot moves, the chips come back in their usual order
+  assert.equal(rowChip(asked({ ...overdue, ...failing }), NOW)?.text, 'Le 20/11')
+  assert.equal(rowChip(asked(failing), NOW)?.tone, 'danger')
+  await inLanguage('en', () => assert.equal(rowChip(marked(), NOW)?.text, 'No news'))
+  await inLanguage('ko', () => assert.equal(rowChip(marked(), NOW)?.text, '소식 없음'))
+})
+
+test('the unfolded card and the notification say how long ago, in the three languages', async () => {
   const [marked] = withAnswers(board([asked()]), answeredAgo(34), NOW).items as [BotItem]
   assert.equal(noNewsLine(marked, NOW), 'Pas de nouvelles depuis ta réponse, il y a 34 min')
   assert.equal(notificationOf([marked])?.title, 'Cofounder : pas de nouvelles depuis ta réponse')

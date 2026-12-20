@@ -14,6 +14,7 @@ import {
   isSnoozed,
   moreLabel,
   noNewsLine,
+  rowChip,
   prSummary,
   snoozeChoices,
   type BotChip,
@@ -964,10 +965,7 @@ function Row({
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
   const noNews = noNewsLine(item, now)
-  const ask = noNews ?? askOf(item)
-  // the pull request that most needs a look stands for all of them on the row
-  const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
-  const leadSummary = lead ? prSummary(lead) : null
+  const ask = askOf(item)
   const strings = t().panel
   const by = showBot ? (room ? strings.inGroup(item.bot, room) : item.bot) : room
   return html`<li
@@ -978,7 +976,7 @@ function Row({
       class="item"
       data-number=${item.number}
       aria-expanded=${expanded}
-      title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}${noNews && item.question ? `\n${item.question}` : ''}`}
+      title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
       <${Avatar} name=${item.bot} src=${avatar} size=${28} />
@@ -991,7 +989,7 @@ function Row({
         >
         ${
           !expanded && (by || ask)
-            ? html`<span class=${noNews ? 'ask clamp2 no-news' : 'ask clamp1'}
+            ? html`<span class="ask clamp1"
                 >${by ? html`<span class="by">${by}</span>` : null}${by && ask ? ' · ' : ''}${ask ?? ''}</span
               >`
             : null
@@ -1000,30 +998,8 @@ function Row({
       <span class="side">
         <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
         ${(() => {
-          // one chip under the age, so a row is never taller than its two lines of text: the one that
-          // most needs a look wins, and both stay in its tooltip and in the unfolded card
-          const prChip =
-            lead && leadSummary && !expanded
-              ? {
-                  tone: leadSummary.tone,
-                  text: `PR ${leadSummary.label}${item.prs.length > 1 ? ` +${item.prs.length - 1}` : ''}`
-                }
-              : null
-          const dueChip = item.deadline
-            ? { tone: item.deadline.overdue ? 'overdue' : '', text: item.deadline.label }
-            : null
-          const title = [
-            dueChip?.text,
-            ...item.prs.map((pr) => strings.prOf(`${pr.repo}#${pr.number}`, prSummary(pr).label))
-          ]
-            .filter(Boolean)
-            .join('\n')
-          if (isSnoozed(item, now))
-            return expanded
-              ? null
-              : html`<span class="chip">${strings.snoozedUntil(dayLabel(item.snoozedUntil!))}</span>`
-          const chip = dueChip?.tone === 'overdue' ? dueChip : prChip?.tone === 'danger' ? prChip : (dueChip ?? prChip)
-          return chip ? html`<span class=${`chip ${chip.tone}`.trim()} title=${title}>${chip.text}</span>` : null
+          const chip = rowChip(item, now, expanded)
+          return chip ? html`<span class=${`chip ${chip.tone}`.trim()} title=${chip.title}>${chip.text}</span>` : null
         })()}
       </span>
     </button>

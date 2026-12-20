@@ -263,13 +263,10 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
 }
 
 /**
- * An answer left without news first, the oldest answer first. Then items with a deadline, the
- * nearest first, an "échéance" that names no day after every dated one; then the oldest. The number
- * breaks a tie so the order never flickers.
+ * Items with a deadline first, the nearest first, an "échéance" that names no day after every
+ * dated one; then the oldest. The number breaks a tie so the order never flickers.
  */
 export function compareItems(a: BotItem, b: BotItem): number {
-  if (hasNoNews(a) !== hasNoNews(b)) return hasNoNews(a) ? -1 : 1
-  if (hasNoNews(a) && hasNoNews(b) && a.answeredAt !== b.answeredAt) return a.answeredAt - b.answeredAt
   if (!a.deadline !== !b.deadline) return a.deadline ? -1 : 1
   if (a.deadline && b.deadline) {
     const gap = (a.deadline.at ?? Number.MAX_SAFE_INTEGER) - (b.deadline.at ?? Number.MAX_SAFE_INTEGER)
