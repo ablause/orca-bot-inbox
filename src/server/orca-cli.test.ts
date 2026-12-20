@@ -34,7 +34,7 @@ test("on a Mac, Orca's app folder comes before the PATH the app inherited", () =
   assert.equal(orcaCommand({ platform: 'darwin', env: {}, home: HOME, exists: files([]) }), 'orca')
 })
 
-test('on Linux, the name orca is never looked up: orca-ide, then the shim by its full path', () => {
+test('on Linux, the name orca is never looked up: the shim by its full path, then orca-ide', () => {
   const shim = `${HOME}/.config/orca/linux-orca-cli-shim/orca`
   const env = { PATH: '/usr/bin:/bin:/run/current-system/sw/bin' }
   const linux = (list: string[], extra: Record<string, string> = {}) =>
@@ -42,17 +42,26 @@ test('on Linux, the name orca is never looked up: orca-ide, then the shim by its
   // the screen reader on the PATH (Ubuntu, NixOS) is never picked up, nor any other orca there
   assert.equal(linux(['/usr/bin/orca', '/run/current-system/sw/bin/orca']), 'orca-ide')
   assert.equal(linux(['/usr/bin/orca', `${HOME}/.local/bin/orca`]), 'orca-ide')
-  // orca-ide in Orca's folders, then on the PATH, before the shim
-  assert.equal(linux(['/usr/bin/orca', shim, `${HOME}/.local/bin/orca-ide`]), `${HOME}/.local/bin/orca-ide`)
+  // Orca's shim before any orca-ide, which an AppImage install links to the AppImage itself
+  assert.equal(linux(['/usr/bin/orca', shim, `${HOME}/.local/bin/orca-ide`]), shim)
+  assert.equal(linux(['/usr/bin/orca', shim, '/usr/bin/orca-ide']), shim)
+  assert.equal(linux([shim]), shim)
+  // no shim: orca-ide in Orca's folders, then on the PATH
+  assert.equal(linux(['/usr/bin/orca', `${HOME}/.local/bin/orca-ide`]), `${HOME}/.local/bin/orca-ide`)
   assert.equal(linux(['/opt/Orca/orca-ide', '/usr/bin/orca-ide']), '/opt/Orca/orca-ide')
-  assert.equal(linux(['/usr/bin/orca', shim, '/usr/bin/orca-ide']), '/usr/bin/orca-ide')
-  // no orca-ide: Orca's shim, under ORCA_USER_DATA_PATH when Orca passes it
-  assert.equal(linux(['/usr/bin/orca', shim]), shim)
+  assert.equal(linux(['/usr/bin/orca', '/usr/bin/orca-ide']), '/usr/bin/orca-ide')
+  // the shim under ORCA_USER_DATA_PATH when Orca passes it
   assert.equal(
     linux(['/usr/bin/orca', shim, '/data/orca/linux-orca-cli-shim/orca'], { ORCA_USER_DATA_PATH: '/data/orca' }),
     '/data/orca/linux-orca-cli-shim/orca'
   )
   assert.equal(linux([shim], { ORCA_USER_DATA_PATH: '/data/orca' }), 'orca-ide')
+  assert.equal(
+    linux([`${HOME}/.local/bin/orca-ide`, '/data/orca/linux-orca-cli-shim/orca'], {
+      ORCA_USER_DATA_PATH: '/data/orca'
+    }),
+    '/data/orca/linux-orca-cli-shim/orca'
+  )
   // ORCA_CLI_COMMAND still wins when it exists
   assert.equal(linux([shim, '/srv/orca/bin/orca'], { ORCA_CLI_COMMAND: '/srv/orca/bin/orca' }), '/srv/orca/bin/orca')
 })
