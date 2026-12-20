@@ -266,7 +266,7 @@ export function compareItems(a: BotItem, b: BotItem): number {
     const gap = (a.deadline.at ?? Number.MAX_SAFE_INTEGER) - (b.deadline.at ?? Number.MAX_SAFE_INTEGER)
     if (gap) return gap
   }
-  return a.createdAt - b.createdAt || a.number - b.number
+  return a.createdAt - b.createdAt || a.number - b.number || a.bot.localeCompare(b.bot, language())
 }
 
 /** The bots whose items to show: one bot, a group's members, or every bot with null. */
@@ -325,4 +325,23 @@ export function choices(values: readonly (string | null)[]): string[] {
   return [...new Set(values.filter((value): value is string => value !== null))].sort((a, b) =>
     a.localeCompare(b, language())
   )
+}
+
+/**
+ * The key an item is stored under in this plugin's own store: its number, or the paired server it
+ * lives on and its number. Numbers repeat across Orca servers, so a number alone cannot tell two
+ * items apart. The local key stays the bare number, so what was stored before still holds.
+ */
+export function envItemKey(environment: string | null, number: number): string {
+  return environment ? `${environment}#${number}` : String(number)
+}
+
+/** `envItemKey` for an item whose server is looked up in `Board.servers`. */
+export function itemKey(item: { bot: string; number: number }, servers?: Record<string, string>): string {
+  return envItemKey(servers?.[item.bot] ?? null, item.number)
+}
+
+/** What a question is known by: the item and the question it asks, so a new question on it counts again. */
+export function knownKey(item: BotItem, servers?: Record<string, string>): string {
+  return `${itemKey(item, servers)}|${item.questionId ?? ''}`
 }

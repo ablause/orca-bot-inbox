@@ -2,7 +2,7 @@
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
 // and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { isSnoozed, toBotItem } from './items.ts'
+import { envItemKey, isSnoozed, itemKey, knownKey, toBotItem } from './items.ts'
 import { toItemDetail } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
@@ -289,22 +289,23 @@ export async function openChat(
   return { opened: true }
 }
 
-/** Snoozes kept by this plugin, by item number, with the time each one ends. */
+/** Snoozes kept by this plugin, by item key (see `itemKey`), with the time each one ends. */
 export type Snoozes = Record<string, number>
 
 /** This panel's snoozes on top of Orca's: the later date holds, an ended one is ignored. */
 export function withSnoozes(board: Board, snoozes: Snoozes, now: number): Board {
-  const snoozedHere: number[] = []
+  const snoozedHere: string[] = []
   const items = board.items.map((item) => {
-    const until = snoozes[String(item.number)]
+    const key = itemKey(item, board.servers)
+    const until = snoozes[key]
     if (typeof until !== 'number' || until <= now) return item
-    snoozedHere.push(item.number)
+    snoozedHere.push(key)
     return { ...item, snoozedUntil: Math.max(until, item.snoozedUntil ?? 0) }
   })
   return { ...board, items, snoozedHere }
 }
 
-/** Answers sent from this panel, by item number: the question they answered and when they left. */
+/** Answers sent from this panel, by item key (see `itemKey`): the question they answered and when they left. */
 export type Answered = Record<string, { question: string; at: number }>
 
 /**
@@ -313,7 +314,7 @@ export type Answered = Record<string, { question: string; at: number }>
  */
 export function withAnswers(board: Board, answered: Answered): Board {
   const items = board.items.map((item) => {
-    const sent = answered[String(item.number)]
+    const sent = answered[itemKey(item, board.servers)]
     if (!sent || item.status !== 'needs_you' || item.questionId === null || sent.question !== item.questionId)
       return item
     return {
@@ -344,9 +345,10 @@ export function attentionLine(
   // a bot that could not be read may hold more: the count says it is a floor
   const partial = unread.length ? '+' : ''
   const missing = unread.length ? `\n${t().unreadable(unread)}` : ''
-  if (!waiting.length) return { text: `Bots 0${partial}`, tone: 'neutral', tooltip: t().tooltipNothing(missing) }
+  if (!waiting.length)
+    return { text: t().statusCount(0, partial), tone: 'neutral', tooltip: t().tooltipNothing(missing) }
   return {
-    text: `Bots ${waiting.length}${partial}`,
+    text: t().statusCount(waiting.length, partial),
     tone: 'warning',
     tooltip: t().tooltipWaiting(t().needYou(waiting.length), bots > 1 ? t().acrossBots(bots) : '', missing)
   }
@@ -360,8 +362,12 @@ export const failedLine = (reason: string) => ({
 })
 
 /** What newly waits on you since the last read; the first read only sets what is already known. */
-export function arrivals(known: ReadonlyMap<number, string> | null, waiting: readonly BotItem[]): BotItem[] {
-  return known === null ? [] : waiting.filter((item) => !known.has(item.number))
+export function arrivals(
+  known: ReadonlyMap<string, string> | null,
+  waiting: readonly BotItem[],
+  servers?: Record<string, string>
+): BotItem[] {
+  return known === null ? [] : waiting.filter((item) => !known.has(knownKey(item, servers)))
 }
 
 /**
@@ -369,12 +375,13 @@ export function arrivals(known: ReadonlyMap<number, string> | null, waiting: rea
  * items do not all read as new once it answers again.
  */
 export function nextKnown(
-  known: ReadonlyMap<number, string> | null,
+  known: ReadonlyMap<string, string> | null,
   waiting: readonly BotItem[],
-  unread: readonly string[]
-): Map<number, string> {
-  const next = new Map(waiting.map((item) => [item.number, item.bot] as const))
-  for (const [number, bot] of known ?? []) if (unread.includes(bot)) next.set(number, bot)
+  unread: readonly string[],
+  servers?: Record<string, string>
+): Map<string, string> {
+  const next = new Map(waiting.map((item) => [knownKey(item, servers), item.bot] as const))
+  for (const [key, bot] of known ?? []) if (unread.includes(bot)) next.set(key, bot)
   return next
 }
 
@@ -409,7 +416,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   // as the CLI read it: a snooze removed must not keep the date it put on the item
   let latestRead: Board | null = null
   let shown = ''
-  let known: Map<number, string> | null = null
+  // keyed by knownKey: an item and the question it asks, so a new question on it counts again
+  let known: Map<string, string> | null = null
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
   // as the last read found them: where a group's room opens is never sent to the panel
@@ -436,8 +444,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.host
       .call('statusBar.update', { id: STATUS_ITEM, ...attentionLine(waiting, unread) })
       .catch(() => undefined)
-    const note = notificationOf(arrivals(known, waiting))
-    known = nextKnown(known, waiting, unread)
+    const note = notificationOf(arrivals(known, waiting, board.servers))
+    known = nextKnown(known, waiting, unread, board.servers)
     if (note) await orca.host.call('notifications.show', note).catch(() => undefined)
     const print = fingerprint(board)
     if (print !== shown) {
@@ -494,18 +502,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
   orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
     const sent = await answered()
-    const result = await answerItem(
-      orcaCli,
-      number,
-      answers,
-      sent[String(number)]?.question ?? null,
-      await where({ bot, number })
-    )
+    const environment = await where({ bot, number })
+    const key = envItemKey(environment, number)
+    const result = await answerItem(orcaCli, number, answers, sent[key]?.question ?? null, environment)
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
-      const open = new Map((latestRead?.items ?? []).map((item) => [String(item.number), item.questionId]))
-      const kept = Object.fromEntries(Object.entries(sent).filter(([key, entry]) => open.get(key) === entry.question))
-      kept[String(number)] = { question: result.question, at: Date.now() }
+      const open = new Map(
+        (latestRead?.items ?? []).map((item) => [itemKey(item, latestRead?.servers), item.questionId])
+      )
+      const kept = Object.fromEntries(Object.entries(sent).filter(([k, entry]) => open.get(k) === entry.question))
+      kept[key] = { question: result.question, at: Date.now() }
       await orca.storage.set(ANSWERS_KEY, kept)
       if (latestRead) await publish(latestRead)
     }
@@ -513,15 +519,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (result.sent) setTimeout(() => void read().catch(log), SETTLE_MS)
     return result
   })
-  orca.panels.handle('item.snooze', async ({ number, until }) => {
+  orca.panels.handle('item.snooze', async ({ number, until, bot }) => {
     const now = Date.now()
+    const environment = await where({ bot, number })
+    const key = envItemKey(environment, number)
     // ended snoozes are dropped as the next one is written, so the store never grows
     const kept = Object.fromEntries(Object.entries(await snoozes()).filter(([, end]) => end > now))
     if (until === null || until <= now) {
-      delete kept[String(number)]
+      delete kept[key]
       // brought back by hand, it is no news: only a snooze reaching its day notifies
-      known?.set(number, latestRead?.items.find((item) => item.number === number)?.bot ?? '')
-    } else kept[String(number)] = until
+      const target = latestRead?.items.find((item) => itemKey(item, latestRead?.servers) === key)
+      if (target) known?.set(knownKey(target, latestRead?.servers), target.bot)
+    } else kept[key] = until
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
   })
@@ -537,7 +546,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     )
   )
   orca.panels.handle('item.focus', (request) => {
-    orca.panels.post('item.focus', { number: request.number, open: request.open ?? [], unfold: request.unfold })
+    orca.panels.post('item.focus', {
+      number: request.number,
+      bot: request.bot,
+      open: request.open ?? [],
+      unfold: request.unfold
+    })
     return { posted: true }
   })
 }

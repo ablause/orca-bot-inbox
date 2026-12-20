@@ -11,11 +11,12 @@ Open an issue with what happened, the error the panel shows, and your Orca versi
 - Small fixes: open a pull request directly.
 - A new feature, or anything large: open an issue first so we can agree on the shape. One feature per pull request.
 - A new permission in `orca-plugin.json`, or a change to how answers reach the bots, needs that issue first, and a line in the README's "What it is allowed to do" section.
-- If you change text in the panel, update both English and French in `src/i18n.ts`.
+- If you change text in the panel, update English, French and Korean in `src/i18n.ts`.
 
 ## Before you open a pull request
 
     npm ci
+    scripts/orca-types.sh .
     npm run check
     orca plugin test .
 

@@ -1,7 +1,18 @@
 import { assert, test } from 'orca/testing'
 import type { Board, LinkedPr } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { buildView, DEFAULT_OPEN, moreLabel, NEEDS_YOU_CAP, prSummary, ROW_CAP, snoozeChoices } from './view'
+import {
+  buildView,
+  DEFAULT_OPEN,
+  isUnread,
+  markItemSeen,
+  markItemUnread,
+  moreLabel,
+  NEEDS_YOU_CAP,
+  prSummary,
+  ROW_CAP,
+  snoozeChoices
+} from './view'
 
 const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
   loadedAt: NOW,
@@ -219,4 +230,30 @@ test('the English header counts with plurals, and the folds and snoozes read in 
       ]
     )
   })
+})
+
+test('mark-unread rewinds the watermark, and two environments sharing a number stay separate', () => {
+  const servers = { Reviewer: 'build-mac' }
+  const localItem = item({ number: 7, bot: 'Local', questionId: 'q1' })
+  const remoteItem = item({ number: 7, bot: 'Reviewer', questionId: 'q1' })
+
+  let seen = {}
+  assert.equal(isUnread(localItem, seen, NOW, servers), true)
+  assert.equal(isUnread(remoteItem, seen, NOW, servers), true)
+
+  // marking local #7 seen does not affect build-mac#7
+  seen = markItemSeen(seen, localItem, servers)
+  assert.equal(isUnread(localItem, seen, NOW, servers), false)
+  assert.equal(isUnread(remoteItem, seen, NOW, servers), true)
+
+  // re-asking on local #7 with a new questionId makes it unread again
+  const reasked = item({ number: 7, bot: 'Local', questionId: 'q2' })
+  assert.equal(isUnread(reasked, seen, NOW, servers), true)
+
+  // marking local #7 unread rewinds its watermark while leaving build-mac#7 seen
+  seen = markItemSeen(seen, remoteItem, servers)
+  assert.equal(isUnread(remoteItem, seen, NOW, servers), false)
+  seen = markItemUnread(seen, localItem, servers)
+  assert.equal(isUnread(localItem, seen, NOW, servers), true)
+  assert.equal(isUnread(remoteItem, seen, NOW, servers), false)
 })

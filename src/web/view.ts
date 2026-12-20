@@ -1,5 +1,5 @@
 // What the panel draws, computed from the board and the person's choices, with no DOM: tested in Node.
-import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenLabel } from '../items'
+import { ageLabel, applyFilters, choices, groupItems, isSnoozed, itemKey, needsYou, whenLabel } from '../items'
 import { language, t } from '../i18n'
 
 export { isSnoozed }
@@ -191,7 +191,40 @@ export function snoozeChoices(now: number): { label: string; until: number; name
     { label: strings.week, until: morning(now, 7) }
   ]
   // on a Sunday Monday is tomorrow, on a Monday it is a week out: the first name of a day wins
+  // on a Sunday Monday is tomorrow, on a Monday it is a week out: each day is offered once
   return choices
     .filter((choice, index) => choices.findIndex((other) => other.until === choice.until) === index)
     .map((choice) => ({ ...choice, name: strings.name(choice.until), when: strings.when(choice.until) }))
+}
+
+/** Seen watermarks kept in plugin storage, keyed by `itemKey` (environment + number). */
+export type SeenMap = Record<string, string>
+
+/** The watermark that identifies the current question or state of an item. */
+export const seenWatermark = (item: BotItem): string => item.questionId ?? `${item.status}:${item.createdAt}`
+
+/** True when an item needs you, is not snoozed, and its current watermark has not been seen yet. */
+export function isUnread(item: BotItem, seen: SeenMap | null, now: number, servers?: Record<string, string>): boolean {
+  return (
+    seen !== null &&
+    item.status === 'needs_you' &&
+    !isSnoozed(item, now) &&
+    seen[itemKey(item, servers)] !== seenWatermark(item)
+  )
+}
+
+/** Advances the item's watermark to its current question so it reads as seen. */
+export function markItemSeen(seen: SeenMap, item: BotItem, servers?: Record<string, string>): SeenMap {
+  const key = itemKey(item, servers)
+  const mark = seenWatermark(item)
+  return seen[key] === mark ? seen : { ...seen, [key]: mark }
+}
+
+/** Rewinds the item's watermark so it reads as unread again. */
+export function markItemUnread(seen: SeenMap, item: BotItem, servers?: Record<string, string>): SeenMap {
+  const key = itemKey(item, servers)
+  if (!(key in seen)) return seen
+  const next = { ...seen }
+  delete next[key]
+  return next
 }

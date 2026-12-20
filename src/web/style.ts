@@ -224,12 +224,12 @@ li.triage { border-radius: 8px; }
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
 /* an unfolded card's own actions sit in its corner, beside its age, where the folded row shows them on hover */
 .cardbar { position: absolute; top: 5px; right: 6px; display: flex; align-items: center; gap: 2px; }
-li.expanded .item .side { margin-right: 56px; }
+li.expanded .item .side { margin-right: 84px; }
 .icon-button.on { color: var(--fg); }
 .icon-button.static { cursor: default; }
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
-.quickbar { position: absolute; top: 6px; right: 6px; width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
+.quickbar { position: absolute; top: 6px; right: 6px; min-width: 62px; padding-left: 4px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
 li.triage:hover .quickbar, li.triage:focus-within .quickbar, li.triage.selected .quickbar, .quickbar.active { opacity: 1; pointer-events: auto; }
 li.triage:hover .item, li.triage:focus-within .item, li.triage.selected .item { background: var(--hover-solid); }
 li.selected { box-shadow: inset 2px 0 0 var(--fresh); }

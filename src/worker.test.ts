@@ -120,7 +120,7 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     snoozed.items.map((row) => row.snoozedUntil),
     [NOW + 2 * DAY, NOW + 3 * DAY, null]
   )
-  assert.deepEqual(snoozed.snoozedHere, [1, 2])
+  assert.deepEqual(snoozed.snoozedHere, ['1', '2'])
   assert.deepEqual(
     waitingOnYou(snoozed, NOW).map((row) => row.number),
     [3]
@@ -133,11 +133,12 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
 })
 
 test('the first read notifies nothing; later, one arrival names its bot and several are summed up', async () => {
-  const { arrivals, notificationOf, attentionLine } = await import('./worker')
-  const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
-  const b = item({ number: 2, bot: 'Release Manager' })
+  const { arrivals, nextKnown, notificationOf, attentionLine } = await import('./worker')
+  const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir', questionId: 'e1' })
+  const b = item({ number: 2, bot: 'Release Manager', questionId: 'e2' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([[1, 'Cofounder']]), [a, b]), [b])
+  const known = nextKnown(null, [a], [])
+  assert.deepEqual(arrivals(known, [a, b]), [b])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -145,29 +146,44 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
   })
   assert.equal(notificationOf([]), null)
   assert.deepEqual(attentionLine([a, b]), {
-    text: 'Bots 2',
+    text: "2 t'attendent",
     tone: 'warning',
     tooltip: "Bot Inbox : 2 cartes t'attendent chez 2 bots"
   })
-  assert.equal(attentionLine([]).tone, 'neutral')
+  assert.deepEqual(attentionLine([a]), {
+    text: "1 t'attend",
+    tone: 'warning',
+    tooltip: "Bot Inbox : 1 carte t'attend"
+  })
+  assert.deepEqual(attentionLine([]), {
+    text: "0 t'attend",
+    tone: 'neutral',
+    tooltip: "Bot Inbox : rien ne t'attend"
+  })
+})
+
+test('a re-ask with a new questionId on an already open item notifies again', async () => {
+  const { arrivals, nextKnown } = await import('./worker')
+  const first = item({ number: 201, bot: 'Cofounder', questionId: 'e1' })
+  const same = item({ number: 201, bot: 'Cofounder', questionId: 'e1' })
+  const reask = item({ number: 201, bot: 'Cofounder', questionId: 'e2' })
+  const known = nextKnown(null, [first], [])
+  assert.deepEqual(arrivals(known, [same]), [])
+  assert.deepEqual(arrivals(known, [reask]), [reask])
+  const after = nextKnown(known, [reask], [])
+  assert.deepEqual(arrivals(after, [reask]), [])
 })
 
 test('an unreadable bot keeps its items known, so its answer is no flood, and the count says it is a floor', async () => {
   const { nextKnown, arrivals, attentionLine } = await import('./worker')
-  const a = item({ number: 1, bot: 'Cofounder' })
-  const b = item({ number: 2, bot: 'Broken' })
-  const known = nextKnown(
-    new Map([
-      [1, 'Cofounder'],
-      [2, 'Broken']
-    ]),
-    [a],
-    ['Broken']
-  )
-  assert.deepEqual([...known.keys()], [1, 2])
+  const a = item({ number: 1, bot: 'Cofounder', questionId: 'e1' })
+  const b = item({ number: 2, bot: 'Broken', questionId: 'e2' })
+  const initial = nextKnown(null, [a, b], [])
+  const known = nextKnown(initial, [a], ['Broken'])
+  assert.deepEqual([...known.keys()], ['1|e1', '2|e2'])
   assert.deepEqual(arrivals(known, [a, b]), [])
   assert.deepEqual(attentionLine([a], ['Broken']), {
-    text: 'Bots 1+',
+    text: "1+ t'attendent",
     tone: 'warning',
     tooltip: "Bot Inbox : 1 carte t'attend\nBroken illisible"
   })
@@ -309,12 +325,20 @@ test('on an English machine the bot gets its answer in English, and the status b
     const a = item({ number: 1, bot: 'Cofounder', title: 'Pick' })
     const b = item({ number: 2, bot: 'Release Manager' })
     assert.deepEqual(attentionLine([a, b], ['Broken']), {
-      text: 'Bots 2+',
+      text: '2+ need you',
       tone: 'warning',
       tooltip: 'Bot Inbox: 2 items need you across 2 bots\nBroken unreadable'
     })
-    assert.equal(attentionLine([a]).tooltip, 'Bot Inbox: 1 item needs you')
-    assert.equal(attentionLine([]).tooltip, 'Bot Inbox: nothing needs you')
+    assert.deepEqual(attentionLine([a]), {
+      text: '1 needs you',
+      tone: 'warning',
+      tooltip: 'Bot Inbox: 1 item needs you'
+    })
+    assert.deepEqual(attentionLine([]), {
+      text: '0 need you',
+      tone: 'neutral',
+      tooltip: 'Bot Inbox: nothing needs you'
+    })
     assert.equal(failedLine('timeout').tooltip, 'Bot Inbox: could not read the bots (timeout)')
     assert.deepEqual(notificationOf([a]), { title: 'Cofounder needs you', body: '1 Pick' })
     assert.equal(notificationOf([a, b])?.title, '2 new items need you')
@@ -372,12 +396,20 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
     const a = item({ number: 1, bot: '매니저', title: 'Pick' })
     const b = item({ number: 2, bot: 'QA' })
     assert.deepEqual(attentionLine([a, b], ['Broken']), {
-      text: 'Bots 2+',
+      text: '답변 필요 2+',
       tone: 'warning',
       tooltip: '봇 받은편지함 · 답변이 필요한 항목 2개 · 봇 2개\n읽지 못한 봇: Broken'
     })
-    assert.equal(attentionLine([a]).tooltip, '봇 받은편지함 · 답변이 필요한 항목 1개')
-    assert.equal(attentionLine([]).tooltip, '봇 받은편지함 · 답변할 항목 없음')
+    assert.deepEqual(attentionLine([a]), {
+      text: '답변 필요 1',
+      tone: 'warning',
+      tooltip: '봇 받은편지함 · 답변이 필요한 항목 1개'
+    })
+    assert.deepEqual(attentionLine([]), {
+      text: '답변 필요 0',
+      tone: 'neutral',
+      tooltip: '봇 받은편지함 · 답변할 항목 없음'
+    })
     assert.equal(failedLine('timeout').tooltip, '봇 받은편지함 · 봇을 읽지 못했습니다 (timeout)')
     assert.deepEqual(notificationOf([a]), { title: '매니저에게 답변이 필요합니다', body: '1 Pick' })
     assert.equal(notificationOf([a, b])?.title, '답변할 새 항목 2개')
@@ -504,4 +536,37 @@ test("a paired server's chat is found on that server and opened here, a Git work
   opened.length = 0
   await openChat(runner, open, 'worker-chat', [], 'build-mac', async () => [])
   assert.deepEqual(opened, ['repo-1::/Users/alice/projects/demo-app'])
+})
+
+test('two environments sharing an item number keep snoozes, answers, and known state separate', async () => {
+  const { arrivals, nextKnown, withAnswers, withSnoozes } = await import('./worker')
+  const servers = { Reviewer: 'build-mac' }
+  const localItem = item({ number: 42, bot: 'Local', questionId: 'e1' })
+  const remoteItem = item({ number: 42, bot: 'Reviewer', questionId: 'e1' })
+  const board = {
+    loadedAt: NOW,
+    failures: [],
+    groups: [],
+    avatars: {},
+    snoozedHere: [],
+    servers,
+    items: [localItem, remoteItem]
+  }
+  // snoozing the paired server's #42 does not snooze the local #42
+  const snoozed = withSnoozes(board, { 'build-mac#42': NOW + DAY }, NOW)
+  assert.equal(snoozed.items[0]!.snoozedUntil, null)
+  assert.equal(snoozed.items[1]!.snoozedUntil, NOW + DAY)
+  assert.deepEqual(snoozed.snoozedHere, ['build-mac#42'])
+
+  // answering the local #42 does not move the paired server's #42 to waiting
+  const at = NOW - 60_000
+  const answered = withAnswers(board, { '42': { question: 'e1', at } })
+  assert.equal(answered.items[0]!.status, 'waiting')
+  assert.equal(answered.items[0]!.answeredAt, at)
+  assert.equal(answered.items[1]!.status, 'needs_you')
+  assert.equal(answered.items[1]!.answeredAt, null)
+
+  // knowing the local #42 does not suppress a notification for the paired server's #42
+  const known = nextKnown(null, [localItem], [], servers)
+  assert.deepEqual(arrivals(known, [localItem, remoteItem], servers), [remoteItem])
 })

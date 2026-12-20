@@ -123,6 +123,8 @@ const en = {
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
   unreadable: (bots: readonly string[]) =>
     bots.length === 1 ? `${bots[0]} unreadable` : `${bots.length} bots unreadable`,
+  statusCount: (count: number, partial: string) =>
+    count === 1 && !partial ? '1 needs you' : `${count}${partial} need you`,
   tooltipNothing: (missing: string) => `Bot Inbox: nothing needs you${missing}`,
   tooltipWaiting: (cards: string, bots: string, missing: string) => `Bot Inbox: ${cards}${bots}${missing}`,
   tooltipFailed: (reason: string) => `Bot Inbox: could not read the bots (${reason})`,
@@ -215,6 +217,8 @@ const en = {
     replyLabel: (reply: string, bot: string) => `Reply ${reply} to ${bot}`,
     snoozeTomorrowKey: 'Snooze until tomorrow, 9 AM (R)',
     snoozeTomorrow: 'Snooze until tomorrow, 9 AM',
+    markUnreadKey: 'Mark as unread (U)',
+    markUnread: 'Mark as unread',
     quickSent: (reply: string, bot: string, number: number, group: string) =>
       `"${reply}" sent to ${bot}. Item ${number} moves to ${group}.`,
     chatNotOpened: 'The chat could not be opened',
@@ -238,6 +242,7 @@ const en = {
       pick: 'answer the open question',
       fold: 'expand, collapse',
       snooze: 'snooze until tomorrow, 9 AM',
+      unread: 'mark as unread',
       chat: "open the bot's chat",
       help: 'show or hide this help'
     }
@@ -325,6 +330,7 @@ const fr: Strings = {
   chatGone: "Ce chat n'est plus ouvert dans Orca",
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
   unreadable: (bots) => (bots.length === 1 ? `${bots[0]} illisible` : `${bots.length} bots illisibles`),
+  statusCount: (count, partial) => (count <= 1 && !partial ? `${count} t'attend` : `${count}${partial} t'attendent`),
   tooltipNothing: (missing) => `Bot Inbox : rien ne t'attend${missing}`,
   tooltipWaiting: (cards, bots, missing) => `Bot Inbox : ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `Bot Inbox : lecture impossible (${reason})`,
@@ -412,6 +418,8 @@ const fr: Strings = {
     replyLabel: (reply, bot) => `Répondre ${reply} à ${bot}`,
     snoozeTomorrowKey: 'Reporter à demain, 9 h (R)',
     snoozeTomorrow: 'Reporter à demain, 9 h',
+    markUnreadKey: 'Marquer comme non lue (U)',
+    markUnread: 'Marquer comme non lue',
     quickSent: (reply, bot, number, group) => `« ${reply} » envoyé à ${bot}. La carte ${number} passe ${group}.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
     refresh: 'Rafraîchir',
@@ -434,6 +442,7 @@ const fr: Strings = {
       pick: 'répondre à la question ouverte',
       fold: 'déplier, replier',
       snooze: 'reporter à demain, 9 h',
+      unread: 'marquer comme non lue',
       chat: 'ouvrir le chat du bot',
       help: 'afficher ou masquer cette aide'
     }
@@ -513,6 +522,7 @@ const ko: Strings = {
   chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
+  statusCount: (count, partial) => `답변 필요 ${count}${partial}`,
   tooltipNothing: (missing) => `봇 받은편지함 · 답변할 항목 없음${missing}`,
   tooltipWaiting: (cards, bots, missing) => `봇 받은편지함 · ${cards}${bots}${missing}`,
   tooltipFailed: (reason) => `봇 받은편지함 · 봇을 읽지 못했습니다 (${reason})`,
@@ -600,6 +610,8 @@ const ko: Strings = {
     replyLabel: (reply, bot) => `${bot}에게 「${reply}」 답장하기`,
     snoozeTomorrowKey: '내일 오전 9시까지 미루기 (R)',
     snoozeTomorrow: '내일 오전 9시까지 미루기',
+    markUnreadKey: '읽지 않음으로 표시 (U)',
+    markUnread: '읽지 않음으로 표시',
     quickSent: (reply, bot, number, group) =>
       `${bot}에게 「${reply}」 답변을 보냈습니다. ${number}번 항목이 「${group}」 상태로 이동합니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',
@@ -623,6 +635,7 @@ const ko: Strings = {
       pick: '열린 질문에 답하기',
       fold: '펼치기 또는 접기',
       snooze: '내일 오전 9시까지 미루기',
+      unread: '읽지 않음으로 표시',
       chat: '봇 채팅 열기',
       help: '도움말 표시 또는 숨기기'
     }

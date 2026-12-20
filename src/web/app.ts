@@ -1,7 +1,7 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
 import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
-import { whenLabel } from '../items'
+import { itemKey, whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
@@ -11,14 +11,19 @@ import {
   buildView,
   DEFAULT_OPEN,
   isSnoozed,
+  isUnread,
+  markItemSeen,
+  markItemUnread,
   moreLabel,
   prSummary,
+  seenWatermark,
   snoozeChoices,
   type BotChip,
   type Choices,
   type GroupChip,
   type GroupKey,
-  type GroupView
+  type GroupView,
+  type SeenMap
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
@@ -87,6 +92,7 @@ const PATHS = {
   chat: [
     'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'
   ],
+  unread: ['M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0'],
   external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
 } as const
 
@@ -438,11 +444,13 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
  */
 function Snooze({
   item,
+  idKey,
   local,
   onSnooze,
   compact = false
 }: {
   item: BotItem
+  idKey: string
   local: boolean
   onSnooze: (until: number | null) => void
   /** An icon in the card's corner, its words in its tooltip; the menu opens towards the card. */
@@ -503,7 +511,7 @@ function Snooze({
       class=${compact ? 'icon-button small' : 'quiet'}
       ref=${trigger}
       aria-expanded=${open}
-      aria-controls=${`snooze-${item.number}`}
+      aria-controls=${`snooze-${idKey}`}
       aria-label=${compact ? strings.snooze : undefined}
       title=${compact ? strings.snooze : undefined}
       onClick=${() => setOpen(!open)}
@@ -512,11 +520,7 @@ function Snooze({
     </button>
     ${
       open
-        ? html`<span
-            class=${`menu${compact ? ' end' : ''}`}
-            id=${`snooze-${item.number}`}
-            aria-label=${strings.snoozeMenu}
-          >
+        ? html`<span class=${`menu${compact ? ' end' : ''}`} id=${`snooze-${idKey}`} aria-label=${strings.snoozeMenu}>
             ${snoozeChoices(now).map(
               (choice) =>
                 html`<button
@@ -915,6 +919,7 @@ function Detail({
 
 function Row({
   item,
+  idKey,
   room,
   avatar,
   now,
@@ -931,11 +936,13 @@ function Row({
   onToggle,
   onOpenChat,
   onSnooze,
+  onMarkUnread,
   onQuick,
   onAnswer,
   onUndo
 }: {
   item: BotItem
+  idKey: string
   /** The group whose room the item was raised in, by name. */
   room: string | null
   avatar: string | null
@@ -953,12 +960,14 @@ function Row({
   onToggle: () => void
   onOpenChat: () => void
   onSnooze: (until: number | null) => void
+  onMarkUnread: () => void
   onQuick: () => void
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
 }) {
   // what waits on you gets a bar under the row, shown on hover or keyboard focus: one card moves at a time
   const triage = !expanded && item.status === 'needs_you' && !isSnoozed(item, now)
+  const canMarkUnread = item.status === 'needs_you' && !isSnoozed(item, now) && !fresh
   const ask = askOf(item)
   // the pull request that most needs a look stands for all of them on the row
   const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
@@ -966,12 +975,12 @@ function Row({
   const strings = t().panel
   const by = showBot ? (room ? strings.inGroup(item.bot, room) : item.bot) : room
   return html`<li
-    id=${`item-${item.number}`}
+    id=${`item-${idKey}`}
     class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
   >
     <button
       class="item"
-      data-number=${item.number}
+      data-key=${idKey}
       aria-expanded=${expanded}
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
@@ -1038,10 +1047,28 @@ function Row({
                 : null
             }
             ${
+              canMarkUnread && (quick === undefined || typeof quick !== 'string')
+                ? html`<button
+                    class="icon-button small"
+                    onClick=${onMarkUnread}
+                    title=${strings.markUnreadKey}
+                    aria-label=${strings.markUnread}
+                  >
+                    <${Icon} name="unread" size=${14} />
+                  </button>`
+                : null
+            }
+            ${
               // setting aside is for what waits on you, and not once it is answered
               (item.status === 'needs_you' || isSnoozed(item, now)) &&
               (quick === undefined || typeof quick !== 'string')
-                ? html`<${Snooze} item=${item} local=${snoozedHere} onSnooze=${onSnooze} compact=${true} />`
+                ? html`<${Snooze}
+                    item=${item}
+                    idKey=${idKey}
+                    local=${snoozedHere}
+                    onSnooze=${onSnooze}
+                    compact=${true}
+                  />`
                 : null
             }
           </div>`
@@ -1085,6 +1112,18 @@ function Row({
                                 </button>`
                               : null
                         }
+                        ${
+                          canMarkUnread
+                            ? html`<button
+                                class="icon-button small"
+                                onClick=${onMarkUnread}
+                                title=${strings.markUnreadKey}
+                                aria-label=${strings.markUnread}
+                              >
+                                <${Icon} name="unread" size=${14} />
+                              </button>`
+                            : null
+                        }
                         <button
                           class="icon-button small"
                           onClick=${() => onSnooze(snoozeChoices(Date.now())[0]!.until)}
@@ -1126,14 +1165,15 @@ type RowActions = {
   answers: (item: BotItem) => Answer[] | undefined
   onQuick: (item: BotItem, answers?: Answer[]) => void
   onUndo: (item: BotItem) => void
-  selected: number | null
-  expanded: number | null
-  details: Record<number, DetailState>
-  openNote: { number: number; text: string } | null
-  foldsOpen: { number: number; open: FocusRequest['open']; seq: number } | null
+  selected: string | null
+  expanded: string | null
+  details: Record<string, DetailState>
+  openNote: { key: string; text: string } | null
+  foldsOpen: { key: string; open: FocusRequest['open']; seq: number } | null
   onToggle: (item: BotItem) => void
   onOpenChat: (item: BotItem) => void
   onSnooze: (item: BotItem, until: number | null) => void
+  onMarkUnread: (item: BotItem) => void
 }
 
 function Group({
@@ -1161,32 +1201,34 @@ function Group({
     ${
       group.open
         ? html`<ul class="rows" aria-label=${group.label}>
-              ${group.rows.map(
-                (item) =>
-                  html`<${Row}
-                    key=${item.number}
-                    item=${item}
-                    room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
-                    avatar=${board.avatars[item.bot] ?? null}
-                    now=${board.loadedAt}
-                    showBot=${showBot}
-                    expanded=${actions.expanded === item.number}
-                    detail=${actions.details[item.number]}
-                    openNote=${actions.openNote?.number === item.number ? actions.openNote.text : null}
-                    folds=${actions.foldsOpen?.number === item.number ? actions.foldsOpen : null}
-                    snoozedHere=${board.snoozedHere.includes(item.number)}
-                    fresh=${actions.fresh(item)}
-                    quick=${actions.quick(item)}
-                    answers=${actions.answers(item)}
-                    selected=${actions.selected === item.number}
-                    onToggle=${() => actions.onToggle(item)}
-                    onOpenChat=${() => actions.onOpenChat(item)}
-                    onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
-                    onQuick=${() => actions.onQuick(item)}
-                    onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
-                    onUndo=${() => actions.onUndo(item)}
-                  />`
-              )}
+              ${group.rows.map((item) => {
+                const idKey = itemKey(item, board.servers)
+                return html`<${Row}
+                  key=${idKey}
+                  idKey=${idKey}
+                  item=${item}
+                  room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
+                  avatar=${board.avatars[item.bot] ?? null}
+                  now=${board.loadedAt}
+                  showBot=${showBot}
+                  expanded=${actions.expanded === idKey}
+                  detail=${actions.details[idKey]}
+                  openNote=${actions.openNote?.key === idKey ? actions.openNote.text : null}
+                  folds=${actions.foldsOpen?.key === idKey ? actions.foldsOpen : null}
+                  snoozedHere=${board.snoozedHere.includes(idKey)}
+                  fresh=${actions.fresh(item)}
+                  quick=${actions.quick(item)}
+                  answers=${actions.answers(item)}
+                  selected=${actions.selected === idKey}
+                  onToggle=${() => actions.onToggle(item)}
+                  onOpenChat=${() => actions.onOpenChat(item)}
+                  onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
+                  onMarkUnread=${() => actions.onMarkUnread(item)}
+                  onQuick=${() => actions.onQuick(item)}
+                  onAnswer=${(answers: Answer[]) => actions.onQuick(item, answers)}
+                  onUndo=${() => actions.onUndo(item)}
+                />`
+              })}
             </ul>
             ${
               group.hidden > 0 || group.canCollapse
@@ -1209,9 +1251,10 @@ export function App() {
   const [scope, setScope] = useState<Scope>(EVERY_BOT)
   const [open, setOpen] = useState<GroupKey[]>(DEFAULT_OPEN)
   const [uncapped, setUncapped] = useState<GroupKey[]>([])
-  const [expanded, setExpanded] = useState<number | null>(null)
-  const [details, setDetails] = useState<Record<number, DetailState>>({})
-  const [openNote, setOpenNote] = useState<{ number: number; text: string } | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [details, setDetails] = useState<Record<string, DetailState>>({})
+  const [openNote, setOpenNote] = useState<{ key: string; text: string } | null>(null)
+  const keyOf = (item: { bot: string; number: number }) => itemKey(item, board?.servers)
 
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -1237,20 +1280,27 @@ export function App() {
   }
 
   // unread: a card whose current question was never opened, answered or set aside here
-  const [seen, setSeen] = useState<Record<string, string> | null>(null)
-  const seenKey = (item: BotItem) => item.questionId ?? `${item.status}:${item.createdAt}`
-  const isFresh = (item: BotItem) =>
-    seen !== null &&
-    item.status === 'needs_you' &&
-    !isSnoozed(item, Date.now()) &&
-    seen[String(item.number)] !== seenKey(item)
+  const [seen, setSeen] = useState<SeenMap | null>(null)
+  const isFresh = (item: BotItem) => isUnread(item, seen, Date.now(), board?.servers)
   function markSeen(item: BotItem): void {
     setSeen((all) => {
-      if (!all || all[String(item.number)] === seenKey(item)) return all
-      const next = { ...all, [String(item.number)]: seenKey(item) }
+      if (!all) return all
+      const next = markItemSeen(all, item, board?.servers)
+      if (next === all) return all
       void orca.host.call('storage.set', { key: SEEN_KEY, value: next }).catch(() => undefined)
       return next
     })
+  }
+  function markUnread(item: BotItem): void {
+    const key = keyOf(item)
+    setSeen((all) => {
+      if (!all) return all
+      const next = markItemUnread(all, item, board?.servers)
+      if (next === all) return all
+      void orca.host.call('storage.set', { key: SEEN_KEY, value: next }).catch(() => undefined)
+      return next
+    })
+    if (expanded === key) setExpanded(null)
   }
   // null until read; 'first' when the store never held anything, so what already waits starts read
   const [seenState, setSeenState] = useState<'loading' | 'first' | 'ready' | 'unavailable'>('loading')
@@ -1259,7 +1309,7 @@ export function App() {
       (stored) => {
         const value = stored.value
         const valid = value && typeof value === 'object' && !Array.isArray(value)
-        setSeen(valid ? (value as Record<string, string>) : {})
+        setSeen(valid ? (value as SeenMap) : {})
         setSeenState(valid ? 'ready' : 'first')
       },
       // without the store, nothing is marked unread rather than everything
@@ -1269,7 +1319,9 @@ export function App() {
   useEffect(() => {
     if (seenState !== 'first' || !board) return
     const first = Object.fromEntries(
-      board.items.filter((item) => item.status === 'needs_you').map((item) => [String(item.number), seenKey(item)])
+      board.items
+        .filter((item) => item.status === 'needs_you')
+        .map((item) => [itemKey(item, board.servers), seenWatermark(item)])
     )
     setSeen(first)
     setSeenState('ready')
@@ -1279,7 +1331,7 @@ export function App() {
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
   const [quick, setQuick] = useState<Record<string, QuickState>>({})
   const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
-  const quickKey = (item: BotItem) => `${item.number}:${item.questionId ?? ''}`
+  const quickKey = (item: BotItem) => `${keyOf(item)}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const [announce, setAnnounce] = useState<string | null>(null)
   function say(text: string): void {
@@ -1288,6 +1340,7 @@ export function App() {
   }
   /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
   function quickAnswer(item: BotItem, answers?: Answer[]): void {
+    const idKey = keyOf(item)
     const key = quickKey(item)
     const given =
       answers ?? (item.quickReply ? [{ question: item.quickReply.question, reply: item.quickReply.label }] : [])
@@ -1297,10 +1350,11 @@ export function App() {
     setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
     // an unfolded card says it itself; a folded row has only this line to say so
-    if (expanded !== item.number) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
+    if (expanded !== idKey) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
     timers.current[key] = setTimeout(() => void deliver(item, key, given), UNDO_MS)
   }
   function undoQuick(item: BotItem): void {
+    const idKey = keyOf(item)
     const key = quickKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
@@ -1311,15 +1365,18 @@ export function App() {
       return next
     })
     // an unfolded card puts the keyboard back on the question itself
-    if (expanded !== item.number)
-      document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
+    if (expanded !== idKey)
+      [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
+        .find((row) => row.dataset.key === idKey)
+        ?.focus()
   }
   async function deliver(item: BotItem, key: string, answers: Answer[]): Promise<void> {
+    const idKey = keyOf(item)
     delete timers.current[key]
     setQuick((all) => ({ ...all, [key]: 'sending' }))
     // the card is about to leave Needs you: the keyboard goes on with the next one
-    const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]
-    const at = rows.findIndex((row) => row.dataset.number === String(item.number))
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
+    const at = rows.findIndex((row) => row.dataset.key === idKey)
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
     try {
       const answer = await orca.plugin.request('item.answer', {
@@ -1333,7 +1390,7 @@ export function App() {
       }))
       if (answer.sent) {
         // an unfolded card says it is sent itself
-        if (latest.current.expanded !== item.number)
+        if (latest.current.expanded !== idKey)
           say(
             t().panel.quickSent(
               answers.map((answer) => answer.reply).join(', '),
@@ -1350,46 +1407,49 @@ export function App() {
   }
 
   async function toggleItem(item: BotItem): Promise<void> {
-    if (expanded === item.number) return setExpanded(null)
+    const idKey = keyOf(item)
+    if (expanded === idKey) return setExpanded(null)
     markSeen(item)
-    setExpanded(item.number)
+    setExpanded(idKey)
     setOpenNote(null)
-    if (details[item.number]?.status === 'ready') return
-    setDetails((all) => ({ ...all, [item.number]: { status: 'loading' } }))
+    if (details[idKey]?.status === 'ready') return
+    setDetails((all) => ({ ...all, [idKey]: { status: 'loading' } }))
     try {
       const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
-      setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail } }))
+      setDetails((all) => ({ ...all, [idKey]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
-      setDetails((all) => ({ ...all, [item.number]: { status: 'failed', reason } }))
+      setDetails((all) => ({ ...all, [idKey]: { status: 'failed', reason } }))
     }
   }
 
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
+    const idKey = keyOf(item)
     try {
       const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot })
-      setOpenNote(answer.opened ? null : { number: item.number, text: answer.reason ?? t().panel.chatNotOpened })
+      setOpenNote(answer.opened ? null : { key: idKey, text: answer.reason ?? t().panel.chatNotOpened })
     } catch (failure) {
-      setOpenNote({ number: item.number, text: failure instanceof Error ? failure.message : String(failure) })
+      setOpenNote({ key: idKey, text: failure instanceof Error ? failure.message : String(failure) })
     }
   }
 
   async function snooze(item: BotItem, until: number | null): Promise<void> {
     if (until !== null) markSeen(item)
+    const idKey = keyOf(item)
     try {
-      setBoard(await orca.plugin.request('item.snooze', { number: item.number, until }))
+      setBoard(await orca.plugin.request('item.snooze', { number: item.number, bot: item.bot, until }))
       // set aside, it leaves its group: fold it rather than follow it to Snoozed
       if (until !== null) setExpanded(null)
     } catch (failure) {
-      setOpenNote({ number: item.number, text: failure instanceof Error ? failure.message : String(failure) })
+      setOpenNote({ key: idKey, text: failure instanceof Error ? failure.message : String(failure) })
     }
   }
 
   // an answered card moves to Waiting: its group opens so the card stays in sight, still unfolded
   useEffect(() => {
     if (expanded === null || !board) return
-    const item = board.items.find((candidate) => candidate.number === expanded)
+    const item = board.items.find((candidate) => itemKey(candidate, board.servers) === expanded)
     if (!item || isSnoozed(item, board.loadedAt)) return
     setOpen((list) => (list.includes(item.status) ? list : [...list, item.status]))
   }, [board])
@@ -1402,17 +1462,20 @@ export function App() {
 
   // an item another surface asked to show: unfolded once the board holds it
   const [focus, setFocus] = useState<FocusRequest | null>(null)
-  const [foldsOpen, setFoldsOpen] = useState<{ number: number; open: FocusRequest['open']; seq: number } | null>(null)
+  const [foldsOpen, setFoldsOpen] = useState<{ key: string; open: FocusRequest['open']; seq: number } | null>(null)
   useEffect(() => {
     const subscription = orca.plugin.on('item.focus', (request) => setFocus(request))
     return () => subscription.dispose()
   }, [])
   useEffect(() => {
     if (focus === null || !board) return
-    const item = board.items.find((candidate) => candidate.number === focus.number)
+    const item = board.items.find(
+      (candidate) => candidate.number === focus.number && (!focus.bot || candidate.bot === focus.bot)
+    )
     // an item no longer open is dropped rather than unfolded on a later refresh
     if (!item) return setFocus(null)
-    setFoldsOpen({ number: item.number, open: focus.open ?? [], seq: Date.now() })
+    const idKey = itemKey(item, board.servers)
+    setFoldsOpen({ key: idKey, open: focus.open ?? [], seq: Date.now() })
     setFocus(null)
     setScope(EVERY_BOT)
     const key: GroupKey = isSnoozed(item, Date.now()) ? 'snoozed' : item.status
@@ -1420,15 +1483,18 @@ export function App() {
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
-      setSelected(item.number)
+      setSelected(idKey)
       setTimeout(
-        () => document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus(),
+        () =>
+          [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
+            .find((row) => row.dataset.key === idKey)
+            ?.focus(),
         100
       )
       return
     }
-    if (expanded !== item.number) void toggleItem(item)
-    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), 100)
+    if (expanded !== idKey) void toggleItem(item)
+    setTimeout(() => document.getElementById(`item-${idKey}`)?.scrollIntoView({ block: 'start' }), 100)
   }, [focus, board])
 
   useEffect(() => {
@@ -1450,7 +1516,7 @@ export function App() {
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
   const [keysShown, setKeysShown] = useState(false)
   // the card J and K reached: Enter sends only there, never on a card focused by a click or Tab
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
   const latest = useRef({ view, board, expanded, selected })
   latest.current = { view, board, expanded, selected }
   useEffect(() => {
@@ -1458,17 +1524,19 @@ export function App() {
       const target = event.target as HTMLElement
       if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, select, [role="menu"]'))
         return
-      const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]
-      const own = target.closest('li')?.querySelector<HTMLButtonElement>('button.item[data-number]')
+      const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-key]')]
+      const own = target.closest('li')?.querySelector<HTMLButtonElement>('button.item[data-key]')
       const at = own ? rows.indexOf(own) : -1
       const { board: current, expanded: open, selected: picked } = latest.current
-      const item = at >= 0 ? current?.items.find((one) => String(one.number) === rows[at]!.dataset.number) : undefined
+      const item =
+        at >= 0 ? current?.items.find((one) => itemKey(one, current.servers) === rows[at]!.dataset.key) : undefined
+      const idKey = item ? itemKey(item, current?.servers) : null
       const move = (step: number) => {
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))]
         if (!next) return
         next.focus()
         next.scrollIntoView({ block: 'nearest' })
-        setSelected(Number(next.dataset.number))
+        setSelected(next.dataset.key ?? null)
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
       // arrows scroll the panel as usual until a card has the focus; J and K start from the top
@@ -1476,12 +1544,14 @@ export function App() {
       else if (key === 'k' || (key === 'ArrowUp' && at >= 0)) move(-1)
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
-      else if (!item) return
-      else if (key === 'Enter' && !event.repeat && picked === item.number && open !== item.number && item.quickReply)
+      else if (!item || !idKey) return
+      else if (key === 'Enter' && !event.repeat && picked === idKey && open !== idKey && item.quickReply)
         quickAnswer(item)
-      else if (key === 'ArrowRight' && open !== item.number) void toggleItem(item)
-      else if ((key === 'ArrowLeft' || key === 'Escape') && open === item.number) void toggleItem(item)
+      else if (key === 'ArrowRight' && open !== idKey) void toggleItem(item)
+      else if ((key === 'ArrowLeft' || key === 'Escape') && open === idKey) void toggleItem(item)
       else if (key === 'r' && item.status === 'needs_you') void snooze(item, snoozeChoices(Date.now())[0]!.until)
+      else if (key === 'u' && item.status === 'needs_you' && !isSnoozed(item, Date.now()) && !isFresh(item))
+        markUnread(item)
       else if (key === 'c' && item.chatId) void openChat(item)
       else return
       event.preventDefault()
@@ -1561,6 +1631,8 @@ export function App() {
             <dd>${strings.keys.fold}</dd>
             <dt><kbd>R</kbd></dt>
             <dd>${strings.keys.snooze}</dd>
+            <dt><kbd>U</kbd></dt>
+            <dd>${strings.keys.unread}</dd>
             <dt><kbd>C</kbd></dt>
             <dd>${strings.keys.chat}</dd>
             <dt><kbd>?</kbd></dt>
@@ -1610,7 +1682,8 @@ export function App() {
                   selected,
                   onToggle: toggleItem,
                   onOpenChat: openChat,
-                  onSnooze: snooze
+                  onSnooze: snooze,
+                  onMarkUnread: markUnread
                 }}
                 onToggle=${() => setOpen((list) => toggle(list, group.status))}
                 onMore=${() => setUncapped((list) => toggle(list, group.status))}

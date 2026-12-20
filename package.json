@@ -2,10 +2,10 @@
   "name": "orca-bot-inbox",
   "private": true,
   "scripts": {
-    "typecheck": "node node_modules/typescript/bin/tsc -p .",
+    "typecheck": "node -e \"if(!require('fs').existsSync('.orca/types/tsconfig.json')){console.error('Missing .orca/types/tsconfig.json — run scripts/orca-types.sh . first.');process.exit(1)}\" && node node_modules/typescript/bin/tsc -p .",
     "test": "orca plugin test .",
     "format": "node node_modules/prettier/bin/prettier.cjs --write src README.md",
-    "check": "node node_modules/prettier/bin/prettier.cjs --check src README.md && node node_modules/typescript/bin/tsc -p ."
+    "check": "node -e \"if(!require('fs').existsSync('.orca/types/tsconfig.json')){console.error('Missing .orca/types/tsconfig.json — run scripts/orca-types.sh . first.');process.exit(1)}\" && node node_modules/prettier/bin/prettier.cjs --check src README.md && node node_modules/typescript/bin/tsc -p ."
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

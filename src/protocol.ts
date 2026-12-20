@@ -50,7 +50,7 @@ export type Deadline = {
 }
 
 /** One item to unfold, optionally with its description or history folds open. */
-export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
+export type FocusRequest = { number: number; bot?: string; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
@@ -77,8 +77,8 @@ export type Board = {
   groups: BotGroup[]
   /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
   avatars: Record<string, string>
-  /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
-  snoozedHere: number[]
+  /** Items this panel set aside (by item key), which it can bring back; one set aside in Orca is only shown. */
+  snoozedHere: string[]
   /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
   servers?: Record<string, string>
 }
@@ -99,7 +99,7 @@ declare module 'orca' {
       output: { sent: boolean; reason?: string }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    'item.snooze': { input: { number: number; until: number | null; bot?: string }; output: Board }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

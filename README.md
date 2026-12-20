@@ -14,10 +14,10 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 - **Triage from the row.** On hover or keyboard focus, a row that needs you offers the recommended reply in one press when the bot asks a single question, with four seconds to undo, and a clock that snoozes it until tomorrow.
 - **Snooze.** Set an item aside until tomorrow, next Monday or a week out, each at 9 AM. It leaves its group and the count, and comes back on its day with a notification.
 - **Status bar and notifications.** A status bar item counts the items that need you, amber when there is one, and opens the panel. A desktop notification names each item that newly needs you.
-- **Keyboard.** `J` and `K` move between items, `1` to `9` answer the open question, `Enter` sends the recommended reply, the arrows unfold and fold, `R` snoozes until tomorrow, `C` opens the bot's chat, `?` lists the shortcuts.
+- **Keyboard.** `J` and `K` move between items, `1` to `9` answer the open question, `Enter` sends the recommended reply, the arrows unfold and fold, `R` snoozes until tomorrow, `U` marks an item unread, `C` opens the bot's chat, `?` lists the shortcuts.
 - **Bot groups.** An item a bot raised in a group's conversation says so on its row (`Release Manager in Dev Group`), and **Open chat** shows that group's conversation.
 - **Linked pull requests.** The pull requests a bot linked to an item show with the state Orca last checked (checks failing, running or passed, draft, merged), each opening on GitHub.
-- **English or French.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in both languages, whatever the panel speaks.
+- **English, French or Korean.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in English and French, whatever the panel speaks.
 
 ![An unfolded item: the bot's question over a card of three proposed replies, the suggested one starred, Other... for your own words, and the chat and snooze icons beside the item's age](assets/screenshot-answer.png)
 
@@ -41,7 +41,7 @@ The plugin runs its own code on your machine, as you, which Orca marks as **Full
 - **Your bot groups.** No CLI command or plugin API lists them either, so the worker reads them from Orca's own database (`orchestration.db` in Orca's data folder), opened read-only for one query and closed at once. It never writes there; if the database cannot be read, the panel shows bots alone.
 - **Your answers.** The only thing it ever sends is the answer you pick or press **Send answer** for, through `orca orchestration send` to the bot that owns the item, as a message in the item's chat. The item is read again first, so an answer never lands on a question already settled or answered.
 - **Orca.** `workspace:write` is used only to show a bot's workspace when you press **Open chat**; `workspace:read` to list workspace entries (ID, path, host, and kind) so **Open chat** can match a paired server's Git worktree to its local workspace ID; `agent:read` to read the bots again when an agent's status settles; `notifications:show` for what newly needs you; `settings:own` for the language.
-- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item number.
+- **Storage.** It keeps your snoozes, the answers it sent and which items you have seen in its own storage (`storage:own`), by item (and server, for paired servers).
 
 It never changes, closes or reassigns an item, makes no network call and keeps no analytics.
 
