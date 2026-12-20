@@ -2,7 +2,9 @@
 // agents, nor the login shell's PATH, so the CLI is looked for where Orca puts it before the PATH
 // the app inherited. On Linux the name `orca` is never looked up: Orca calls its CLI `orca-ide`
 // there, because `orca` is GNOME's screen reader (often first on the PATH), and gives its agents a
-// plain `orca` only through its own shim, <userData>/linux-orca-cli-shim/orca.
+// plain `orca` only through its own shim, <userData>/linux-orca-cli-shim/orca. That shim comes
+// first on Linux: with an AppImage install, `orca-ide` is a link to the AppImage itself, which
+// fails as a CLI under the ELECTRON_RUN_AS_NODE=1 every child of the worker inherits.
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -29,9 +31,9 @@ function orcaFolders(platform: NodeJS.Platform, home: string): string[] {
 }
 
 /**
- * The Orca CLI as a path: ORCA_CLI_COMMAND when Orca set it and the file exists; else `orca` (on
- * Linux `orca-ide`) in Orca's folders, then the inherited PATH; on Linux, failing that, Orca's
- * shim by its full path. Nothing found keeps the bare name, so the error names the usual command.
+ * The Orca CLI as a path: ORCA_CLI_COMMAND when Orca set it and the file exists; on Linux, Orca's
+ * shim by its full path; else `orca` (on Linux `orca-ide`) in Orca's folders, then the inherited
+ * PATH. Nothing found keeps the bare name, so the error names the usual command.
  */
 export function orcaCommand({
   platform = process.platform,
@@ -46,7 +48,7 @@ export function orcaCommand({
   const files = dirs.map((dir) => join(dir, name))
   if (platform === 'linux') {
     const userData = env.ORCA_USER_DATA_PATH?.trim() || join(home, '.config/orca')
-    files.push(join(userData, 'linux-orca-cli-shim/orca'))
+    files.unshift(join(userData, 'linux-orca-cli-shim/orca'))
   }
   return files.find((file) => exists(file)) ?? name
 }
