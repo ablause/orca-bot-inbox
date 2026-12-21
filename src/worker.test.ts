@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { loadBoard, openChat } from './worker'
+import { avatarOf, loadBoard, MAX_AVATAR, openChat } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 
 const envelope = (result: unknown) => JSON.stringify({ ok: true, result })
@@ -16,11 +16,7 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
       return envelope({ items: [{ number: 1, status: 'needs_you', title: 'Un', createdAt: 1 }], nextCursor: 'c1' })
     return envelope({ items: [{ number: 2, status: 'done', title: 'Deux', createdAt: 2 }], nextCursor: null })
   }
-  const board = await loadBoard(
-    runner,
-    async (names) => ({ [names[0]]: 'data:image/svg+xml;base64,AA' }),
-    async () => []
-  )
+  const board = await loadBoard(runner, async () => [])
   assert.deepEqual(
     board.items.map((row) => [row.bot, row.number]),
     [['Cofounder', 1]]
@@ -29,10 +25,29 @@ test('reads every bot, follows cursors, and names a bot that failed', async () =
     { bot: 'Broken', reason: 'bot not found' },
     { bot: 'Busy', reason: 'coupé à 500 cartes' }
   ])
-  assert.deepEqual(board.avatars, { Cofounder: 'data:image/svg+xml;base64,AA' })
+  // pictures travel one bot per message, never with the board
+  assert.equal('avatars' in board, false)
   assert.ok(calls.every((args) => args.at(-1) === '--json'))
   assert.ok(
     calls.every((args) => ['list', 'item'].includes(args[1]) && !['set', 'done', 'cancel', 'comment'].includes(args[2]))
+  )
+})
+
+test("sends one bot's avatar, and none when it is too heavy for a panel message", async () => {
+  const pictures = async (names: string[]) => ({
+    Light: 'data:image/png;base64,AA',
+    Heavy: `data:image/png;base64,${'A'.repeat(MAX_AVATAR)}`,
+    Asked: names.join()
+  })
+  assert.equal(await avatarOf('Light', pictures), 'data:image/png;base64,AA')
+  assert.equal(await avatarOf('Asked', pictures), 'Asked')
+  assert.equal(await avatarOf('Heavy', pictures), null)
+  assert.equal(await avatarOf('Nobody', pictures), null)
+  assert.equal(
+    await avatarOf('Light', async () => {
+      throw new Error('unreadable')
+    }),
+    null
   )
 })
 
@@ -59,11 +74,7 @@ test("ties an item raised in a group's room to that group, and names the group's
     sessionIds: ['bot-group-member-1']
   }
   const empty = { ...room, id: 'g2', memberIds: ['gone'], sessionIds: [] }
-  const board = await loadBoard(
-    runner,
-    async () => ({}),
-    async () => [room, empty]
-  )
+  const board = await loadBoard(runner, async () => [room, empty])
   assert.deepEqual(board.groups, [{ id: 'g1', name: 'Dev Group', members: ['Release Manager', 'Cofounder'] }])
   assert.deepEqual(
     board.items.filter((row) => row.bot === 'Cofounder').map((row) => [row.number, row.groupId]),
@@ -111,7 +122,6 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     loadedAt: NOW,
     failures: [],
     groups: [],
-    avatars: {},
     snoozedHere: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
@@ -246,7 +256,6 @@ test('an answered card waits on its bot until the bot asks something else or mov
     loadedAt: NOW,
     failures: [],
     groups: [],
-    avatars: {},
     snoozedHere: [],
     items: [
       item({ number: 1, questionId: 'e1' }),
@@ -339,7 +348,6 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         loadedAt: NOW,
         failures: [],
         groups: [],
-        avatars: {},
         snoozedHere: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
@@ -399,11 +407,7 @@ test("a paired server's bots are read on that server, this computer's bots here"
     if ((bot === 'Reviewer') !== remote) throw new Error(`No bot named ${bot}`)
     return envelope({ items: [{ number: bot === 'Reviewer' ? 76 : 3, status: 'needs_you', title: 'T', createdAt: 1 }] })
   }
-  const board = await loadBoard(
-    runner,
-    async () => ({}),
-    async () => []
-  )
+  const board = await loadBoard(runner, async () => [])
   assert.deepEqual(board.failures, [])
   assert.deepEqual(
     board.items.map((row) => [row.bot, row.number]),
@@ -424,7 +428,6 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
   const board = {
     loadedAt: NOW,
     failures: [],
-    avatars: {},
     snoozedHere: [],
     groups: [],
     servers: { Reviewer: 'build-mac' },

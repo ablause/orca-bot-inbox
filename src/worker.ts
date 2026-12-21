@@ -116,12 +116,10 @@ async function openItems(
 
 export async function loadBoard(
   runner: Runner = orcaCli,
-  avatars: (names: string[]) => Promise<Board['avatars']> = botAvatars,
   groups: () => Promise<StoredGroup[]> = storedGroups
 ): Promise<Board> {
   const bots = await botRefs(runner)
   const byId = new Map(bots.map((bot) => [bot.id, bot.name] as const))
-  const names = bots.map((bot) => bot.name)
   const servers: Record<string, string> = {}
   for (const bot of bots) if (bot.environment) servers[bot.name] = bot.environment
   const items: BotItem[] = []
@@ -147,10 +145,21 @@ export async function loadBoard(
     failures,
     loadedAt: Date.now(),
     groups: shown,
-    avatars: await avatars(names).catch(() => ({})),
     snoozedHere: [],
     servers
   }
+}
+
+/** Room left for the rest of the message under Orca's 1 MiB cap on what a panel receives. */
+export const MAX_AVATAR = 768 * 1024
+
+/** One bot's mascot, or null when it has none or it is too heavy to send: the panel then draws its initial. */
+export async function avatarOf(
+  bot: string,
+  avatars: (names: string[]) => Promise<Record<string, string>> = botAvatars
+): Promise<string | null> {
+  const src = (await avatars([bot]).catch(() => ({}) as Record<string, string>))[bot]
+  return src && src.length <= MAX_AVATAR ? src : null
 }
 
 /**
@@ -449,7 +458,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function read(): Promise<Board> {
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
-    inFlight ??= loadBoard(orcaCli, botAvatars, () =>
+    inFlight ??= loadBoard(orcaCli, () =>
       storedGroups().then(
         (found) => (groups = found),
         () => groups
@@ -525,6 +534,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
   })
+  orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
   orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(

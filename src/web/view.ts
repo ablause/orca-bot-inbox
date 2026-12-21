@@ -13,6 +13,9 @@ export const DEFAULT_OPEN: GroupKey[] = ['needs_you', 'in_progress']
 /** A status group, or the items set aside until a later day, whatever their status. */
 export type GroupKey = ItemStatus | 'snoozed'
 
+/** The board with each bot's mascot, a data URL keyed by bot name, as the panel fetched them one by one. */
+export type ShownBoard = Board & { avatars: Record<string, string> }
+
 export type Choices = {
   /** The bot the list is narrowed to; never set with a group. */
   bot: string | null
@@ -57,7 +60,7 @@ export type View = {
 }
 
 /** The bots in the strip: those with something waiting on you first, then by name. */
-function botChips(board: Board): BotChip[] {
+function botChips(board: ShownBoard): BotChip[] {
   return choices(board.items.map((item) => item.bot))
     .map((name) => {
       const own = board.items.filter((item) => item.bot === name)
@@ -75,7 +78,7 @@ const waitsOnYou = (items: readonly BotItem[], now: number) =>
   items.filter((item) => item.status === 'needs_you' && !isSnoozed(item, now)).length
 
 /** The groups in the strip, in the sidebar's order: those whose members hold an open item. */
-function groupChips(board: Board): GroupChip[] {
+function groupChips(board: ShownBoard): GroupChip[] {
   return board.groups.flatMap((group) => {
     const own = board.items.filter((item) => group.members.includes(item.bot))
     if (!own.length) return []
@@ -91,7 +94,7 @@ function groupChips(board: Board): GroupChip[] {
   })
 }
 
-export function buildView(board: Board, chosen: Choices): View {
+export function buildView(board: ShownBoard, chosen: Choices): View {
   const bots = botChips(board)
   const teams = groupChips(board)
   // a stored choice whose bot or group left the board falls back to all, instead of hiding everything

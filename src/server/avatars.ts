@@ -69,8 +69,8 @@ const IMAGE_TYPES: Record<string, string> = {
 }
 
 /** The picture each bot whose `bot.json` says `"avatar": "upload:<id>"` keeps beside it as `avatar.<ext>`,
- *  as a data URL keyed by bot name. Orca stores an uploaded avatar in the bot's own folder. */
-export async function uploadsByBot(botsDir = BOTS_DIR): Promise<Map<string, string>> {
+ *  as a data URL keyed by bot name, for the bots named only. Orca stores an uploaded avatar in the bot's own folder. */
+export async function uploadsByBot(names: readonly string[], botsDir = BOTS_DIR): Promise<Map<string, string>> {
   const found = new Map<string, string>()
   const folders = await readdir(botsDir).catch(() => [] as string[])
   await Promise.all(
@@ -80,7 +80,8 @@ export async function uploadsByBot(botsDir = BOTS_DIR): Promise<Map<string, stri
           name?: unknown
           avatar?: unknown
         }
-        if (typeof bot.name !== 'string' || typeof bot.avatar !== 'string' || !UPLOAD.test(bot.avatar)) return
+        if (typeof bot.name !== 'string' || !names.includes(bot.name)) return
+        if (typeof bot.avatar !== 'string' || !UPLOAD.test(bot.avatar)) return
         const files = await readdir(join(botsDir, folder))
         const file = files.find((f) => /^avatar\.[a-z]+$/i.test(f) && IMAGE_TYPES[f.split('.')[1].toLowerCase()])
         if (!file) return
@@ -111,7 +112,7 @@ export async function botAvatars(
   botsDir = BOTS_DIR,
   appAssets: readonly string[] = APP_ASSETS
 ): Promise<Record<string, string>> {
-  const uploads = await uploadsByBot(botsDir).catch(() => new Map<string, string>())
+  const uploads = await uploadsByBot(names, botsDir).catch(() => new Map<string, string>())
   const uploaded: Record<string, string> = {}
   for (const name of names) {
     const src = uploads.get(name)
