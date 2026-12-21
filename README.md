@@ -17,7 +17,7 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 - **Keyboard.** `J` and `K` move between items, `1` to `9` answer the open question, `Enter` sends the recommended reply, the arrows unfold and fold, `R` snoozes until tomorrow, `C` opens the bot's chat, `?` lists the shortcuts.
 - **Bot groups.** An item a bot raised in a group's conversation says so on its row (`Release Manager in Dev Group`), and **Open chat** shows that group's conversation.
 - **Linked pull requests.** The pull requests a bot linked to an item show with the state Orca last checked (checks failing, running or passed, draft, merged), each opening on GitHub.
-- **English or French.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in both languages, whatever the panel speaks.
+- **English, French or Korean.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in English and French, whatever the panel speaks.
 
 ![An unfolded item: the bot's question over a card of three proposed replies, the suggested one starred, Other... for your own words, and the chat and snooze icons beside the item's age](assets/screenshot-answer.png)
 
