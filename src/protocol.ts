@@ -75,8 +75,6 @@ export type Board = {
   loadedAt: number
   /** The bot groups on this computer, in the sidebar's order. */
   groups: BotGroup[]
-  /** Each bot's mascot as Orca draws it, a data URL keyed by bot name; a bot without one is left out. */
-  avatars: Record<string, string>
   /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
   snoozedHere: number[]
   /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
@@ -87,6 +85,11 @@ declare module 'orca' {
   interface PluginRequests {
     /** Every open item of every bot on this computer, read through the `orca` CLI. */
     'board.load': { output: Board }
+    /**
+     * One bot's mascot as Orca draws it, as a data URL, or null for a bot without one. Each bot comes
+     * in its own message: uploaded pictures weigh hundreds of kilobytes, and a panel message is capped at 1 MiB.
+     */
+    'bot.avatar': { input: { bot: string }; output: { src: string | null } }
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
     /** Shows the bot's workspace holding this chat, where the person answers. */

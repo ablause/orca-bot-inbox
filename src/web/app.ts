@@ -18,7 +18,8 @@ import {
   type Choices,
   type GroupChip,
   type GroupKey,
-  type GroupView
+  type GroupView,
+  type ShownBoard
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
@@ -1145,7 +1146,7 @@ function Group({
   onMore
 }: {
   group: GroupView
-  board: Board
+  board: ShownBoard
   showBot: boolean
   actions: RowActions
   onToggle: () => void
@@ -1442,9 +1443,26 @@ export function App() {
     }
   }, [])
 
+  // each bot's mascot comes in its own message, once: with them all, a board outgrew Orca's 1 MiB cap
+  const [avatars, setAvatars] = useState<Record<string, string>>({})
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!board) return
+    for (const bot of new Set([...board.items.map((item) => item.bot), ...board.groups.flatMap((g) => g.members)])) {
+      if (asked.current.has(bot)) continue
+      asked.current.add(bot)
+      void orca.plugin.request('bot.avatar', { bot }).then(
+        ({ src }) => src && setAvatars((known) => ({ ...known, [bot]: src })),
+        // a worker that restarts drops the request: the next board asks again
+        () => asked.current.delete(bot)
+      )
+    }
+  }, [board])
+  const shown = useMemo(() => (board ? { ...board, avatars } : null), [board, avatars])
+
   const view = useMemo(
-    () => (board ? buildView(board, { ...scope, open, uncapped }) : null),
-    [board, scope, open, uncapped]
+    () => (shown ? buildView(shown, { ...scope, open, uncapped }) : null),
+    [shown, scope, open, uncapped]
   )
 
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
@@ -1595,7 +1613,7 @@ export function App() {
               html`<${Group}
                 key=${group.status}
                 group=${group}
-                board=${board}
+                board=${shown}
                 showBot=${view.bot === null}
                 actions=${{
                   expanded,

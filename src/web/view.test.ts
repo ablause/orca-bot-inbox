@@ -1,9 +1,22 @@
 import { assert, test } from 'orca/testing'
 import type { Board, LinkedPr } from '../protocol'
 import { DAY, NOW, inLanguage, item } from '../test-fixtures'
-import { buildView, DEFAULT_OPEN, moreLabel, NEEDS_YOU_CAP, prSummary, ROW_CAP, snoozeChoices } from './view'
+import {
+  buildView,
+  DEFAULT_OPEN,
+  moreLabel,
+  NEEDS_YOU_CAP,
+  prSummary,
+  ROW_CAP,
+  snoozeChoices,
+  type ShownBoard
+} from './view'
 
-const board = (items: Board['items'], avatars: Board['avatars'] = {}, groups: Board['groups'] = []): Board => ({
+const board = (
+  items: Board['items'],
+  avatars: ShownBoard['avatars'] = {},
+  groups: Board['groups'] = []
+): ShownBoard => ({
   loadedAt: NOW,
   failures: [],
   items,
