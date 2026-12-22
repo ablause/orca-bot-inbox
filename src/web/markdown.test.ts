@@ -25,13 +25,13 @@ test('blocks: headings, paragraphs joined across lines, lists, code, rules and q
   assert.deepEqual(blocks[4], { kind: 'code', text: 'x = 1' })
 })
 
-test('inline: bold, italics and code, links reduced to their text, no markup passed through', () => {
+test('inline: bold, italics and code, web links, no markup passed through', () => {
   assert.deepEqual(parseInline('**Le problème.** voir `cmd` et [PR 140](https://x) *vite* <b>'), [
     { kind: 'strong', text: 'Le problème.' },
     { kind: 'text', text: ' voir ' },
     { kind: 'code', text: 'cmd' },
     { kind: 'text', text: ' et ' },
-    { kind: 'text', text: 'PR 140' },
+    { kind: 'text', text: 'PR 140', href: 'https://x/' },
     { kind: 'text', text: ' ' },
     { kind: 'em', text: 'vite' },
     { kind: 'text', text: ' <b>' }
@@ -44,4 +44,61 @@ test('a French question mark stays on the line of its word, and code keeps its s
     { kind: 'code', text: 'a ? b' },
     { kind: 'text', text: ' «\u00a0oui\u00a0»' }
   ])
+})
+
+const links = (source: string) =>
+  parseInline(source).flatMap((part) => (part.href ? [[part.text, part.href, part.kind]] : []))
+const shown = (source: string) =>
+  parseInline(source)
+    .map((part) => part.text)
+    .join('')
+
+test('links: http and https open, any other scheme or a user name in the address stays text', () => {
+  assert.deepEqual(links('[a](http://x.dev/1) [b](HTTPS://x.dev/2 "title")'), [
+    ['a', 'http://x.dev/1', 'text'],
+    ['b', 'https://x.dev/2', 'text']
+  ])
+  for (const target of [
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'file:///etc/passwd',
+    'mailto:a@x.dev',
+    'orca://pair',
+    '//x.dev',
+    'docs/a.md',
+    'https://',
+    'https://github.com@evil.dev/'
+  ]) {
+    assert.deepEqual(links(`[text](${target})`), [], target)
+    assert.equal(shown(`[text](${target})`), 'text', target)
+  }
+})
+
+test('links: brackets in the text, parentheses in the address, code and bold around', () => {
+  assert.deepEqual(links('[[ENG-12] Fix `a.ts`](https://x.dev/w/A_(b)) then [c](https://x.dev/c)'), [
+    ['[ENG-12] Fix a.ts', 'https://x.dev/w/A_(b)', 'text'],
+    ['c', 'https://x.dev/c', 'text']
+  ])
+  assert.deepEqual(links('**[PR 140](https://x.dev/140)**'), [['PR 140', 'https://x.dev/140', 'strong']])
+  assert.deepEqual(links('`[a](https://x.dev)` [x] (https)'), [])
+})
+
+test('links: a bare address opens without the punctuation around it, also on a continued list line', () => {
+  const source = 'Voir (https://x.dev/a_b__c?d=1), puis https://x.dev/A_(b).'
+  assert.deepEqual(
+    links(source).map(([, href]) => href),
+    ['https://x.dev/a_b__c?d=1', 'https://x.dev/A_(b)']
+  )
+  assert.equal(shown(source), source)
+  assert.deepEqual(parseMarkdown('- un\n  https://x.dev/a')[0], {
+    kind: 'list',
+    ordered: false,
+    items: [
+      [
+        { kind: 'text', text: 'un' },
+        { kind: 'text', text: ' ' },
+        { kind: 'text', text: 'https://x.dev/a', href: 'https://x.dev/a' }
+      ]
+    ]
+  })
 })

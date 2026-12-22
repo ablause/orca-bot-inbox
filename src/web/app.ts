@@ -323,15 +323,30 @@ const LONG_DESCRIPTION = 480
 const HISTORY_SHOWN = 5
 
 function InlineText({ parts }: { parts: Inline[] }) {
-  return parts.map((part) =>
-    part.kind === 'strong'
-      ? html`<strong>${part.text}</strong>`
-      : part.kind === 'em'
-        ? html`<em>${part.text}</em>`
-        : part.kind === 'code'
-          ? html`<code>${part.text}</code>`
-          : part.text
-  )
+  return parts.map((part) => {
+    const text =
+      part.kind === 'strong'
+        ? html`<strong>${part.text}</strong>`
+        : part.kind === 'em'
+          ? html`<em>${part.text}</em>`
+          : part.kind === 'code'
+            ? html`<code>${part.text}</code>`
+            : part.text
+    return part.href ? html`<${WebLink} href=${part.href}>${text}<//>` : text
+  })
+}
+
+/** A bot's link: the stylesheet shows its address on hover and focus, and a press opens it as a pull request does. */
+function WebLink({ href, children }: { href: string; children?: unknown }) {
+  return html`<a
+    class="web"
+    href=${href}
+    onClick=${(event: MouseEvent) => {
+      event.preventDefault()
+      void orca.shell?.openExternal(href)
+    }}
+    >${children}</a
+  >`
 }
 
 function Markdown({ source }: { source: string }) {
@@ -845,7 +860,7 @@ function Detail({
               </div>`
             })
           : item.waitsOn
-            ? html`<p class="q waits">${item.waitsOn}</p>`
+            ? html`<p class="q waits"><${InlineText} parts=${parseInline(item.waitsOn)} /></p>`
             : null
       }
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}

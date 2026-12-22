@@ -1,7 +1,10 @@
 // The Markdown bots write (headings, lists, bold, code, rules), parsed into blocks and drawn as
 // Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
 
-export type Inline = { kind: 'text' | 'strong' | 'em' | 'code'; text: string }
+import { plainText } from '../detail'
+
+/** `href` is set on a link the panel may open: an http or https address, as `new URL` normalises it. */
+export type Inline = { kind: 'text' | 'strong' | 'em' | 'code'; text: string; href?: string }
 export type Block =
   | { kind: 'heading'; level: number; inline: Inline[] }
   | { kind: 'paragraph'; inline: Inline[] }
@@ -10,24 +13,57 @@ export type Block =
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)]+\))/g
+// a link's text may hold [brackets] and its address (parentheses), one level deep each
+const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(((?:[^()]|\([^()]*\))+)\)/
+const BARE_URL = /https?:\/\/[^\s<>"`*[\]]+/
+const INLINE = new RegExp(
+  `(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|(__[^_]+__)|(\\*[^*\\s][^*]*\\*)|(${LINK.source})|(${BARE_URL.source})`,
+  'gi'
+)
+
+/** The address a link may open: http and https only, without a user name, which can pass for the host. */
+function webAddress(target: string): string | null {
+  const address = target.trim().split(/\s/)[0]!.replace(/^<|>$/g, '')
+  if (!/^https?:\/\//i.test(address) || !URL.canParse(address)) return null
+  const url = new URL(address)
+  return url.username || url.password ? null : url.href
+}
+
+/** A bare address without the punctuation of the sentence around it; a parenthesis it opened stays. */
+function trimAddress(address: string): string {
+  let end = address.length
+  for (; end > 0; end--) {
+    const kept = address.slice(0, end)
+    const unopened = kept.endsWith(')') && kept.split(')').length > kept.split('(').length
+    if (!unopened && !/[.,;:!?'’»”…]$/.test(kept)) break
+  }
+  return address.slice(0, end)
+}
 
 /** French puts a space before ? ! : ; and », which must not let the mark wrap alone onto the next line. */
 function keepMarksAttached(text: string): string {
   return text.replace(/ (?=[?!:;»])/g, '\u00a0').replace(/« /g, '«\u00a0')
 }
 
-/** Bold, italics and code; a link keeps its text, since the panel opens nothing outside Orca. */
+/** Bold, italics, code and web links; a link to anything else keeps only its text. */
 export function parseInline(text: string): Inline[] {
   const parts: Inline[] = []
+  const emphasis = (kind: 'strong' | 'em', inner: string) =>
+    parts.push(...parseInline(inner).map((part) => (part.kind === 'text' ? { ...part, kind } : part)))
+  const link = (label: string, href: string | null) =>
+    parts.push({ kind: 'text', text: label, ...(href ? { href } : {}) })
   let at = 0
   for (const match of text.matchAll(INLINE)) {
     if (match.index! > at) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at, match.index)) })
-    const token = match[0]
+    let token = match[0]
     if (match[1]) parts.push({ kind: 'code', text: token.slice(1, -1) })
-    else if (match[2] || match[3]) parts.push({ kind: 'strong', text: keepMarksAttached(token.slice(2, -2)) })
-    else if (match[4]) parts.push({ kind: 'em', text: keepMarksAttached(token.slice(1, -1)) })
-    else parts.push({ kind: 'text', text: keepMarksAttached(token.replace(/^\[([^\]]+)\].*$/, '$1')) })
+    else if (match[2] || match[3]) emphasis('strong', token.slice(2, -2))
+    else if (match[4]) emphasis('em', token.slice(1, -1))
+    else if (match[5]) link(keepMarksAttached(plainText(match[6]!)), webAddress(match[7]!))
+    else {
+      token = trimAddress(token)
+      link(token, webAddress(token))
+    }
     at = match.index! + token.length
   }
   if (at < text.length) parts.push({ kind: 'text', text: keepMarksAttached(text.slice(at)) })
@@ -86,7 +122,7 @@ export function parseMarkdown(source: string): Block[] {
     // a line indented under a list item continues it
     const last = blocks[blocks.length - 1]
     if (!paragraph.length && /^\s{2,}\S/.test(line) && last?.kind === 'list') {
-      last.items[last.items.length - 1].push({ kind: 'text', text: ` ${line.trim()}` })
+      last.items[last.items.length - 1].push(...parseInline(` ${line.trim()}`))
       continue
     }
     paragraph.push(line.trim())

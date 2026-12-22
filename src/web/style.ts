@@ -184,6 +184,12 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--muted-fg); font-size: 11px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .link:hover { color: var(--fg); }
 
+/* A bot's link: its real address shows at the panel's foot before the press, as in a browser */
+.web { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted-fg); text-underline-offset: 2px; border-radius: 2px; cursor: pointer; }
+.web:hover { text-decoration-color: currentColor; }
+.web:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.web:hover::after, .web:focus-visible::after { content: attr(href) / ""; position: fixed; z-index: 10; left: 0; bottom: 0; max-width: 100%; padding: 3px 8px; overflow: hidden; border: 1px solid var(--border); border-width: 1px 1px 0 0; border-radius: 0 6px 0 0; background: var(--muted); color: var(--fg); font: 11px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+
 /* Markdown at a reading measure: short lines, real lists, code set apart */
 .md { max-width: 62ch; font-size: 12px; line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; }
 .explanation .md { color: var(--muted-fg); }
