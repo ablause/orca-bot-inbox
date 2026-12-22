@@ -338,13 +338,15 @@ function InlineText({ parts }: { parts: Inline[] }) {
 
 /** A bot's link: the stylesheet shows its address on hover and focus, and a press opens it as a pull request does. */
 function WebLink({ href, children }: { href: string; children?: unknown }) {
+  const open = (event: MouseEvent) => {
+    event.preventDefault()
+    void orca.shell?.openExternal(href)
+  }
   return html`<a
     class="web"
     href=${href}
-    onClick=${(event: MouseEvent) => {
-      event.preventDefault()
-      void orca.shell?.openExternal(href)
-    }}
+    onClick=${open}
+    onAuxClick=${(event: MouseEvent) => event.button === 1 && open(event)}
     >${children}</a
   >`
 }
