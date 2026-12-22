@@ -90,6 +90,10 @@ test('links: a bare address opens without the punctuation around it, also on a c
     ['https://x.dev/a_b__c?d=1', 'https://x.dev/A_(b)']
   )
   assert.equal(shown(source), source)
+  assert.deepEqual(
+    links('[voir https://x.dev/i?f[state]=open&q=a:*&p=2] **https://x.dev/b**').map(([text]) => text),
+    ['https://x.dev/i?f[state]=open&q=a:*&p=2', 'https://x.dev/b']
+  )
   assert.deepEqual(parseMarkdown('- un\n  https://x.dev/a')[0], {
     kind: 'list',
     ordered: false,

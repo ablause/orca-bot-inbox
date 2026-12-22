@@ -15,7 +15,7 @@ export type Block =
 
 // a link's text may hold [brackets] and its address (parentheses), one level deep each
 const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(((?:[^()]|\([^()]*\))+)\)/
-const BARE_URL = /https?:\/\/[^\s<>"`*[\]]+/
+const BARE_URL = /https?:\/\/[^\s<>"`]+/
 const INLINE = new RegExp(
   `(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|(__[^_]+__)|(\\*[^*\\s][^*]*\\*)|(${LINK.source})|(${BARE_URL.source})`,
   'gi'
@@ -29,13 +29,15 @@ function webAddress(target: string): string | null {
   return url.username || url.password ? null : url.href
 }
 
-/** A bare address without the punctuation of the sentence around it; a parenthesis it opened stays. */
+/** A bare address without the punctuation of the sentence around it; a bracket it opened stays. */
 function trimAddress(address: string): string {
   let end = address.length
   for (; end > 0; end--) {
     const kept = address.slice(0, end)
-    const unopened = kept.endsWith(')') && kept.split(')').length > kept.split('(').length
-    if (!unopened && !/[.,;:!?'’»”…]$/.test(kept)) break
+    const unopened = ['()', '[]'].some(
+      ([open, close]) => kept.endsWith(close!) && kept.split(close!).length > kept.split(open!).length
+    )
+    if (!unopened && !/[.,;:!?'’»”…*]$/.test(kept)) break
   }
   return address.slice(0, end)
 }
