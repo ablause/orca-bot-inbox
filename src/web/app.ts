@@ -873,7 +873,10 @@ function Detail({
     ${
       detail.explanation
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
-            <div class=${explained ? '' : 'clamp3'} ref=${clampRef}><${Markdown} source=${detail.explanation} /></div>
+            ${/* Tab reaching a link past the cut scrolls the text: unfold it rather than hide its start */ null}
+            <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
+              <${Markdown} source=${detail.explanation} />
+            </div>
             ${
               explained || clipped
                 ? html`<button class="link" aria-expanded=${explained} onClick=${() => setExplained(!explained)}>
