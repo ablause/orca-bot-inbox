@@ -17,10 +17,11 @@ export const STYLES = `
   --waiting: #8b93a7;
   --success: #22c55e;
   --fresh: #60a5fa;
+  --link: color-mix(in srgb, var(--orca-text-link, #4493f8) 70%, var(--fg));
   --hover-solid: color-mix(in srgb, var(--orca-accent, #404040) 55%, var(--surface));
   color-scheme: dark;
 }
-:root.light { --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; color-scheme: light; }
+:root.light { --link: color-mix(in srgb, var(--orca-text-link, #0969da) 70%, var(--fg)); --needs: #d97706; --progress: #ca8a04; --waiting: #6b7280; --success: #16a34a; --fresh: #2563eb; color-scheme: light; }
 * { box-sizing: border-box; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted-fg) 30%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -183,6 +184,15 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .clamp3 .md > * + *::before { content: " "; }
 .link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--muted-fg); font-size: 11px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .link:hover { color: var(--fg); }
+
+.web { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: .25em; border-radius: 2px; cursor: pointer; }
+.web :is(code, strong) { color: inherit; }
+.web:hover { text-decoration-color: currentColor; }
+.web-note { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--fg); font-size: 11px; box-shadow: 0 4px 12px #0004; pointer-events: none; }
+/* unseen but still rendered: a screen reader only announces text put in a status it already knows */
+.web-note:empty { opacity: 0; }
+main:has(.web-note:not(:empty)) { padding-bottom: 64px; }
+.web:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* Markdown at a reading measure: short lines, real lists, code set apart */
 .md { max-width: 62ch; font-size: 12px; line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; }

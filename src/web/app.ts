@@ -323,15 +323,61 @@ const LONG_DESCRIPTION = 480
 const HISTORY_SHOWN = 5
 
 function InlineText({ parts }: { parts: Inline[] }) {
-  return parts.map((part) =>
-    part.kind === 'strong'
-      ? html`<strong>${part.text}</strong>`
-      : part.kind === 'em'
-        ? html`<em>${part.text}</em>`
-        : part.kind === 'code'
-          ? html`<code>${part.text}</code>`
-          : part.text
-  )
+  return parts.map((part) => {
+    const text =
+      part.kind === 'strong'
+        ? html`<strong>${part.text}</strong>`
+        : part.kind === 'em'
+          ? html`<em>${part.text}</em>`
+          : part.kind === 'code'
+            ? html`<code>${part.text}</code>`
+            : part.text
+    return part.href ? html`<${WebLink} href=${part.href}>${text}<//>` : text
+  })
+}
+
+let showWebNote: (note: string | null) => void = () => {}
+
+/** Opens an address through Orca, which may ask first; when nothing opened, the panel says why. */
+async function openWeb(url: string): Promise<void> {
+  showWebNote(null)
+  const strings = t().panel
+  try {
+    const answer = await orca.shell?.openExternal(url)
+    if (!answer?.opened) showWebNote(answer?.reason === 'cancelled' ? strings.linkCancelled : strings.linkNotOpened)
+  } catch (failure) {
+    showWebNote(failure instanceof Error ? failure.message : String(failure))
+  }
+}
+
+/** Why the last link did not open, over the foot of the panel as Orca's own toasts: never inside a bot's sentence. */
+function WebNote() {
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => {
+    showWebNote = setNote
+  }, [])
+  useEffect(() => {
+    if (!note) return
+    const timer = setTimeout(() => setNote(null), 8_000)
+    return () => clearTimeout(timer)
+  }, [note])
+  return html`<p class="web-note" role="status">${note}</p>`
+}
+
+/** A bot's link: its tooltip gives the full address, and a press opens it as a pull request does. */
+function WebLink({ href, children }: { href: string; children?: unknown }) {
+  const open = (event: MouseEvent) => {
+    event.preventDefault()
+    void openWeb(href)
+  }
+  return html`<a
+    class="web"
+    href=${href}
+    title=${href}
+    onClick=${open}
+    onAuxClick=${(event: MouseEvent) => event.button === 1 && open(event)}
+    >${children}</a
+  >`
 }
 
 function Markdown({ source }: { source: string }) {
@@ -413,7 +459,7 @@ function PullRequests({ prs }: { prs: LinkedPr[] }) {
         class="pr"
         title=${[stateLabel, pr.checks ? summary.label : null, pr.repo].filter(Boolean).join(' · ')}
         aria-label=${strings.openPr(`${pr.repo}#${pr.number}`, pr.state ? summary.label : null)}
-        onClick=${() => void orca.shell?.openExternal(pr.url)}
+        onClick=${() => void openWeb(pr.url)}
       >
         <span class=${`pr-state ${pr.state ?? 'unread'}`}
           ><${Icon} name=${PR_ICONS[pr.state ?? 'open']} size=${14}
@@ -845,7 +891,7 @@ function Detail({
               </div>`
             })
           : item.waitsOn
-            ? html`<p class="q waits">${item.waitsOn}</p>`
+            ? html`<p class="q waits"><${InlineText} parts=${parseInline(item.waitsOn)} /></p>`
             : null
       }
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
@@ -858,7 +904,10 @@ function Detail({
     ${
       detail.explanation
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
-            <div class=${explained ? '' : 'clamp3'} ref=${clampRef}><${Markdown} source=${detail.explanation} /></div>
+            ${/* Tab reaching a link past the cut scrolls the text: unfold it rather than hide its start */ null}
+            <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
+              <${Markdown} source=${detail.explanation} />
+            </div>
             ${
               explained || clipped
                 ? html`<button class="link" aria-expanded=${explained} onClick=${() => setExplained(!explained)}>
@@ -1635,5 +1684,6 @@ export function App() {
               />`
           )
     }
+    <${WebNote} />
   </main>`
 }
