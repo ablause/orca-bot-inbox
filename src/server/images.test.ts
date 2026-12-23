@@ -1,4 +1,6 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import disk, { mkdir, mkdtemp, open, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import { assert, test } from 'orca/testing'
@@ -129,6 +131,8 @@ test('refuses what is too large, of another kind, cut short, or gone, before it 
     await refused('drawing.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
     await refused('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg"/>')
     await refused('animation.gif', 'GIF89a')
+    // another kind of file whose bytes would still give a size
+    await refused('other.jpg', Buffer.concat([Buffer.from('GI'), jpeg(10, 10, 1).subarray(2)]))
     await refused('empty.png', '')
     await refused('cut.png', png(10, 10).subarray(0, 12))
     await refused('cut.jpg', jpeg(10, 10, 1).subarray(0, 20))
@@ -150,6 +154,89 @@ test('refuses what is too large, of another kind, cut short, or gone, before it 
     await refused('gone.png')
     // a folder is no regular file
     await refused('.')
+  }))
+
+/** Runs `check` with one call of the disk replaced, for what no file can be made to do on time. */
+async function withDisk<K extends 'open' | 'realpath'>(name: K, call: (typeof disk)[K], check: () => Promise<void>) {
+  const real = disk[name]
+  const set = (value: unknown) => {
+    Object.assign(disk, { [name]: value })
+    syncBuiltinESMExports()
+  }
+  set(call)
+  try {
+    await check()
+  } finally {
+    set(real)
+  }
+}
+
+// Windows has no such flag, and makes a link only for an administrator
+if (process.platform !== 'win32')
+  test('refuses a link put in the place of a file once its path was checked', () =>
+    withFolders(async (attachments, outside) => {
+      const path = join(await disk.realpath(attachments), 'upload', 'mockup.png')
+      const secret = join(outside, 'secret.png')
+      await writeFile(path, png(10, 10))
+      await writeFile(secret, png(20, 20))
+      const { realpath } = disk
+      const swap = async (asked: string) => {
+        const found = await realpath(asked)
+        if (found === path) {
+          await rm(path)
+          await symlink(secret, path)
+        }
+        return found
+      }
+      await withDisk('realpath', swap as typeof realpath, async () =>
+        assert.equal(await readPicture(path, await realpath(attachments)), null)
+      )
+      assert.equal(await realpath(path), await realpath(secret), 'the link was put')
+    }))
+
+if (process.platform !== 'win32')
+  test('a pipe among the attachments does not hold the read', () =>
+    withFolders(async (attachments) => {
+      const pipe = join(attachments, 'upload', 'pipe.png')
+      execFileSync('mkfifo', [pipe])
+      const held = new Promise((resolve) => setTimeout(resolve, 2000, 'held'))
+      const answer = await Promise.race([readPicture(pipe, attachments), held])
+      // a writer lets a read that was held end, so the tests can too
+      if (answer === 'held') await (await open(pipe, 'r+')).close()
+      assert.equal(answer, null)
+    }))
+
+test('refuses what is no regular file, whatever its bytes', () =>
+  withFolders(async (attachments) => {
+    const path = join(attachments, 'upload', 'device.png')
+    await writeFile(path, png(10, 10))
+    const { open } = disk
+    const device = async (...asked: Parameters<typeof open>) => {
+      const file = await open(...asked)
+      const found = await file.stat()
+      file.stat = (async () => Object.assign(found, { isFile: () => false })) as unknown as typeof file.stat
+      return file
+    }
+    assert.ok(await readPicture(path, attachments))
+    await withDisk('open', device, async () => assert.equal(await readPicture(path, attachments), null))
+  }))
+
+test('leaves no copy behind when an image cannot be made smaller', () =>
+  withFolders(async (attachments, outside) => {
+    const path = join(attachments, 'upload', 'heavy.png')
+    await writeFile(path, png(10, 10, MAX_IMAGE_BYTES + 1))
+    const names = ['TMPDIR', 'TEMP', 'TMP']
+    const before = names.map((name) => process.env[name])
+    for (const name of names) process.env[name] = outside
+    try {
+      // the start of a PNG and nothing more: sips fails on it, and so does a computer without sips
+      assert.equal(await readPicture(path, attachments, 'darwin'), null)
+      assert.deepEqual(await readdir(outside), [])
+    } finally {
+      names.forEach((name, at) =>
+        before[at] === undefined ? delete process.env[name] : (process.env[name] = before[at])
+      )
+    }
   }))
 
 test('an image over the size of a message is left to the chat where nothing can make it smaller', () =>
