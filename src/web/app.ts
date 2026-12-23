@@ -1359,11 +1359,11 @@ export function App() {
     clearTimeout(timers.current[key])
     delete timers.current[key]
     setAnnounce(null)
-    setQuick((all) => {
-      const next = { ...all }
-      delete next[key]
-      return next
-    })
+    const without = <Value>(all: Record<string, Value>) =>
+      Object.fromEntries(Object.entries(all).filter(([other]) => other !== key))
+    setQuick(without)
+    // taken back, it must not stand as given when the card is opened again
+    setQuickAnswers(without)
     // an unfolded card puts the keyboard back on the question itself
     if (expanded !== item.number)
       document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
