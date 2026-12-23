@@ -4,7 +4,7 @@
 import { constants } from 'node:fs'
 import { mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import nodePath, { isAbsolute, join } from 'node:path'
 import type { ImageSize } from '../protocol.ts'
 import { run } from './exec.ts'
 import { orcaUserData } from './user-data.ts'
@@ -86,15 +86,21 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const JPEG = Buffer.from([0xff, 0xd8, 0xff])
 const startsWith = (data: Buffer, signature: Buffer) => data.subarray(0, signature.length).equals(signature)
 
+/** Whether `file` stands in `folder`, as text: the disk is not read. */
+export function isInside(folder: string, file: string, { relative, isAbsolute, sep } = nodePath): boolean {
+  const inside = relative(folder, file)
+  return Boolean(inside) && !isAbsolute(inside) && inside.split(sep)[0] !== '..'
+}
+
 type Attachment = ImageSize & { type: Picture['type']; data: Buffer; bytes: number }
 
 /** The checks every file goes through, and its first `limit` bytes; null for one that fails any. */
 async function openAttachment(path: string, folder: string, limit: number): Promise<Attachment | null> {
-  if (!isAbsolute(path)) return null
+  // before the disk is touched: on Windows, resolving a network path would contact that computer
+  if (!isAbsolute(path) || !isInside(folder, path)) return null
   try {
     const real = await realpath(path)
-    const inside = relative(await realpath(folder), real)
-    if (!inside || isAbsolute(inside) || inside.split(sep)[0] === '..') return null
+    if (!isInside(await realpath(folder), real)) return null
     // a link put there since is refused, and a pipe does not hold the read; Windows has neither flag
     const file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
     try {

@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { assert, test } from 'orca/testing'
 import { crc32, deflateSync } from 'node:zlib'
-import { MAX_IMAGE_BYTES, MAX_SOURCE_BYTES, pictureSize, readPicture } from './images.ts'
+import { isInside, MAX_IMAGE_BYTES, MAX_SOURCE_BYTES, pictureSize, readPicture } from './images.ts'
 
 /** The start of a PNG, all this plugin reads of one, padded to a size. */
 function png(width: number, height: number, bytes = 64): Buffer {
@@ -88,9 +88,33 @@ test('refuses a path outside the attachments folder, and a link that leads out o
     await symlink(outside, folder)
     assert.equal(await readPicture(join(folder, 'secret.png'), attachments), null)
 
+    // a way in from elsewhere: the path as written is refused before it is followed
+    await writeFile(join(attachments, 'upload', 'mockup.png'), png(10, 10))
+    const wayIn = join(outside, 'way-in.png')
+    await symlink(join(attachments, 'upload', 'mockup.png'), wayIn)
+    assert.equal(await readPicture(wayIn, attachments), null)
+
     // the same file is read once its own folder is the one allowed: only the place refused it
     assert.ok(await readPicture(secret, outside))
   }))
+
+test('tells a path inside the attachments folder from its text alone, a network path of Windows included', () => {
+  const windows = 'C:\\Users\\me\\AppData\\Roaming\\orca\\agent-session-attachments'
+  assert.equal(isInside(windows, `${windows}\\upload\\a.png`, win32), true)
+  assert.equal(isInside(windows, `${windows.toUpperCase()}/upload/a.png`, win32), true)
+  for (const path of [
+    '\\\\server\\share\\a.png',
+    '//server/share/a.png',
+    '\\\\?\\UNC\\server\\share\\a.png',
+    'D:\\a.png',
+    `${windows}\\..\\a.png`,
+    windows
+  ])
+    assert.equal(isInside(windows, path, win32), false, path)
+  assert.equal(isInside('/data/attachments', '/data/attachments/upload/a.png', posix), true)
+  assert.equal(isInside('/data/attachments', '/data/attachments/../a.png', posix), false)
+  assert.equal(isInside('/data/attachments', '/data/attachments-old/a.png', posix), false)
+})
 
 test('refuses what is too large, of another kind, cut short, or gone, before it is read and when it is asked for', () =>
   withFolders(async (attachments) => {
