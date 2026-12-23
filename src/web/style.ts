@@ -94,7 +94,7 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .item:hover { background: var(--hover); }
 .item.copied { background: color-mix(in srgb, var(--success) 14%, transparent); }
 .item .title:not(.clamp1) { display: block; overflow: hidden; }
-.item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+.item .title { margin: 0; overflow-wrap: anywhere; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
 .item .number { color: var(--muted-fg); font-weight: 400; margin-right: 5px; }
 .item .sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; margin-top: 2px; }
 .item .ask { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }

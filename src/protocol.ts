@@ -53,6 +53,8 @@ export type Deadline = {
 export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 export type ItemDetail = {
+  /** The event of the question this was read with, null without one: replies answer that question only. */
+  questionId: string | null
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
   decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
   /** Questions past the fifth, left to the chat. */
