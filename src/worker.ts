@@ -9,7 +9,7 @@ import type { Board, BotGroup, BotItem, ImageSize, ItemDetail, SentImage } from 
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
-import { readPicture, type Picture } from './server/images.ts'
+import { pictureSize, readPicture, type Picture } from './server/images.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
@@ -180,16 +180,11 @@ export function environmentOf(
   return bot ? (servers[bot] ?? null) : null
 }
 
-const measurePicture = async (path: string): Promise<ImageSize | null> => {
-  const picture = await readPicture(path)
-  return picture && { width: picture.width, height: picture.height }
-}
-
 export async function showItem(
   runner: Runner,
   number: number,
   environment: Environment = null,
-  measure: (path: string) => Promise<ImageSize | null> = measurePicture
+  measure: (path: string) => Promise<ImageSize | null> = pictureSize
 ): Promise<ItemDetail> {
   const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
   const detail = toItemDetail(raw)

@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { MAX_IMAGE_BYTES, readPicture } from './images.ts'
+import { crc32, deflateSync } from 'node:zlib'
+import { MAX_IMAGE_BYTES, MAX_SOURCE_BYTES, pictureSize, readPicture } from './images.ts'
 
 /** The start of a PNG, all this plugin reads of one, padded to a size. */
 function png(width: number, height: number, bytes = 64): Buffer {
@@ -73,6 +74,7 @@ test('refuses a path outside the attachments folder, and a link that leads out o
     const secret = join(outside, 'secret.png')
     await writeFile(secret, png(10, 10))
     assert.equal(await readPicture(secret, attachments), null)
+    assert.equal(await pictureSize(secret, attachments), null)
     assert.equal(await readPicture(`${attachments}/../agent-session-attachments-old/secret.png`, attachments), null)
     assert.equal(await readPicture('upload/secret.png', attachments), null)
     assert.equal(await readPicture('', attachments), null)
@@ -80,6 +82,7 @@ test('refuses a path outside the attachments folder, and a link that leads out o
     const link = join(attachments, 'upload', 'link.png')
     await symlink(secret, link)
     assert.equal(await readPicture(link, attachments), null)
+    assert.equal(await pictureSize(link, attachments), null)
     const folder = join(attachments, 'linked')
     await symlink(outside, folder)
     assert.equal(await readPicture(join(folder, 'secret.png'), attachments), null)
@@ -88,23 +91,88 @@ test('refuses a path outside the attachments folder, and a link that leads out o
     assert.ok(await readPicture(secret, outside))
   }))
 
-test('refuses what is too large, of another kind, cut short, or gone', () =>
+test('refuses what is too large, of another kind, cut short, or gone, before it is read and when it is asked for', () =>
   withFolders(async (attachments) => {
-    const file = async (name: string, data: Buffer | string) => {
-      await writeFile(join(attachments, 'upload', name), data)
-      return readPicture(join(attachments, 'upload', name), attachments)
+    const refused = async (name: string, data?: Buffer | string) => {
+      const path = join(attachments, 'upload', name)
+      if (data !== undefined) await writeFile(path, data)
+      assert.equal(await readPicture(path, attachments, 'darwin'), null, name)
+      assert.equal(await pictureSize(path, attachments, 'darwin'), null, name)
     }
-    assert.ok(await file('at-the-limit.png', png(10, 10, MAX_IMAGE_BYTES)))
-    assert.equal(await file('too-large.png', png(10, 10, MAX_IMAGE_BYTES + 1)), null)
-    assert.equal(await file('drawing.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>'), null)
-    assert.equal(await file('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg"/>'), null)
-    assert.equal(await file('animation.gif', 'GIF89a'), null)
-    assert.equal(await file('empty.png', ''), null)
-    assert.equal(await file('cut.png', png(10, 10).subarray(0, 12)), null)
-    assert.equal(await file('cut.jpg', jpeg(10, 10, 1).subarray(0, 20)), null)
-    assert.equal(await file('no-size.png', png(0, 10)), null)
-    assert.equal(await readPicture(join(attachments, 'upload', 'gone.png'), attachments), null)
+    await refused('too-large.png', png(10, 10, MAX_SOURCE_BYTES + 1))
+    await refused('too-many-pixels.png', png(20_000, 20_000))
+    await refused('drawing.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    await refused('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    await refused('animation.gif', 'GIF89a')
+    await refused('empty.png', '')
+    await refused('cut.png', png(10, 10).subarray(0, 12))
+    await refused('cut.jpg', jpeg(10, 10, 1).subarray(0, 20))
+    await refused('no-size.png', png(0, 10))
+    await refused('gone.png')
     // a folder is no regular file
-    assert.equal(await readPicture(join(attachments, 'upload'), attachments), null)
-    assert.equal(await readPicture(attachments, attachments), null)
+    await refused('.')
   }))
+
+test('an image over the size of a message is left to the chat where nothing can make it smaller', () =>
+  withFolders(async (attachments) => {
+    const path = join(attachments, 'upload', 'heavy.png')
+    await writeFile(path, png(10, 10, MAX_IMAGE_BYTES))
+    assert.deepEqual(await pictureSize(path, attachments, 'linux'), { width: 10, height: 10 })
+    assert.equal((await readPicture(path, attachments, 'linux'))?.data.length, MAX_IMAGE_BYTES)
+    await writeFile(path, png(10, 10, MAX_IMAGE_BYTES + 1))
+    assert.equal(await pictureSize(path, attachments, 'linux'), null)
+    assert.equal(await readPicture(path, attachments, 'linux'), null)
+    // on a Mac its place is kept, and what sips cannot read ends as an image not shown
+    assert.deepEqual(await pictureSize(path, attachments, 'darwin'), { width: 10, height: 10 })
+    assert.equal(await readPicture(path, attachments, 'darwin'), null)
+  }))
+
+/** A whole PNG of noise, which compresses to about three bytes a pixel. */
+function noise(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const framed = Buffer.alloc(body.length + 8)
+    framed.writeUInt32BE(data.length)
+    body.copy(framed, 4)
+    framed.writeUInt32BE(crc32(body), body.length + 4)
+    return framed
+  }
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0])
+  header.writeUInt32BE(width)
+  header.writeUInt32BE(height, 4)
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  let seed = 1
+  for (let at = 0; at < rows.length; at++) {
+    seed = (seed * 48271) % 2147483647
+    rows[at] = at % (width * 3 + 1) ? seed & 255 : 0
+  }
+  const signature = png(1, 1).subarray(0, 8)
+  return Buffer.concat([
+    signature,
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0))
+  ])
+}
+
+if (process.platform === 'darwin')
+  test('on a Mac, a heavy image is made small enough for one message, and never enlarged', () =>
+    withFolders(async (attachments) => {
+      const file = async (width: number, height: number) => {
+        const path = join(attachments, 'upload', 'heavy.png')
+        const data = noise(width, height)
+        assert.ok(data.length > MAX_IMAGE_BYTES)
+        await writeFile(path, data)
+        return readPicture(path, attachments)
+      }
+      const wide = await file(2000, 1000)
+      assert.equal(wide?.type, 'image/jpeg')
+      assert.ok(wide!.data.length <= MAX_IMAGE_BYTES)
+      assert.ok(wide!.width < 2000)
+      assert.ok(Math.abs(wide!.width - wide!.height * 2) <= 2)
+      // a page captured whole keeps a width that reads
+      const page = await file(400, 4000)
+      assert.ok(page!.width >= 200)
+      const small = await file(600, 400)
+      assert.deepEqual([small?.width, small?.height], [600, 400])
+    }))

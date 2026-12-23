@@ -1,14 +1,23 @@
 // The images a bot attached to its question. Their paths come from the CLI, so none is trusted: a
 // file is read only when, links resolved, it is a regular file inside Orca's own attachments folder,
-// small enough for one panel message, and starts as a PNG or a JPEG. Anything else reads as null.
+// not too large, and starts as a PNG or a JPEG. Anything else reads as null.
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { ImageSize } from '../protocol.ts'
+import { run } from './exec.ts'
 import { orcaUserData } from './groups.ts'
 
 /** 768 KiB once in base64, as for a mascot: room is left under Orca's 1 MiB cap on a panel message. */
 export const MAX_IMAGE_BYTES = 576 * 1024
+/** Past these, an image is left to the chat: decoding it would weigh on the machine. */
+export const MAX_SOURCE_BYTES = 25 * 1024 * 1024
+const MAX_SOURCE_PIXELS = 100_000_000
+/** Enough to hold the size of a JPEG, which stands after its EXIF and colour profile. */
+const HEAD_BYTES = 1024 * 1024
+/** By area, not by side: a page captured whole would come out too narrow to read. */
+const SHRINK_STEPS = [6_000_000, 3_000_000, 1_500_000, 600_000, 250_000]
 
 export type Picture = ImageSize & { type: 'image/png' | 'image/jpeg'; data: Buffer }
 
@@ -68,7 +77,10 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const JPEG = Buffer.from([0xff, 0xd8, 0xff])
 const startsWith = (data: Buffer, signature: Buffer) => data.subarray(0, signature.length).equals(signature)
 
-export async function readPicture(path: string, folder = attachmentsFolder()): Promise<Picture | null> {
+type Attachment = ImageSize & { type: Picture['type']; data: Buffer; bytes: number }
+
+/** The checks every file goes through, and its first `limit` bytes; null for one that fails any. */
+async function openAttachment(path: string, folder: string, limit: number): Promise<Attachment | null> {
   if (!isAbsolute(path)) return null
   try {
     const real = await realpath(path)
@@ -78,18 +90,67 @@ export async function readPicture(path: string, folder = attachmentsFolder()): P
     const file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
     try {
       const found = await file.stat()
-      if (!found.isFile() || found.size > MAX_IMAGE_BYTES) return null
-      const buffer = Buffer.alloc(found.size)
-      const { bytesRead } = await file.read(buffer, 0, found.size, 0)
+      const bytes = found.size
+      if (!found.isFile() || bytes > MAX_SOURCE_BYTES) return null
+      const buffer = Buffer.alloc(Math.min(bytes, limit))
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
       const data = buffer.subarray(0, bytesRead)
       const type = startsWith(data, PNG) ? 'image/png' : startsWith(data, JPEG) ? 'image/jpeg' : null
       if (!type) return null
       const { width, height } = type === 'image/png' ? pngSize(data) : jpegSize(data)
-      return width && height ? { type, data, width, height } : null
+      return width && height ? { type, data, width, height, bytes } : null
     } finally {
       await file.close()
     }
   } catch {
     return null
+  }
+}
+
+/** Whether a checked file can reach the panel: as it is, or made smaller where that can be done. */
+const canSend = ({ bytes, width, height }: Attachment, platform: NodeJS.Platform) =>
+  width * height <= MAX_SOURCE_PIXELS && (bytes <= MAX_IMAGE_BYTES || platform === 'darwin')
+
+/** The size of an image the panel can show, from the start of its file: null for one it cannot. */
+export async function pictureSize(
+  path: string,
+  folder = attachmentsFolder(),
+  platform = process.platform
+): Promise<ImageSize | null> {
+  const found = await openAttachment(path, folder, HEAD_BYTES)
+  return found && canSend(found, platform) ? { width: found.width, height: found.height } : null
+}
+
+/** An image as it is sent to the panel, made smaller first when it is too large for one message. */
+export async function readPicture(
+  path: string,
+  folder = attachmentsFolder(),
+  platform = process.platform
+): Promise<Picture | null> {
+  const found = await openAttachment(path, folder, MAX_SOURCE_BYTES)
+  if (!found || !canSend(found, platform)) return null
+  const { bytes, ...picture } = found
+  return bytes <= MAX_IMAGE_BYTES ? picture : shrink(picture).catch(() => null)
+}
+
+/** macOS ships `sips`. It works on a copy of the bytes already checked, never on the path. */
+async function shrink({ data, width, height }: Picture): Promise<Picture | null> {
+  const folder = await mkdtemp(join(tmpdir(), 'bot-inbox-image-'))
+  try {
+    const source = join(folder, 'source')
+    await writeFile(source, data)
+    const longest = Math.max(width, height)
+    // an image within a step only changes format: sips would enlarge it to that size
+    const sides = SHRINK_STEPS.map((area) => Math.round(longest * Math.min(1, Math.sqrt(area / (width * height)))))
+    for (const side of new Set(sides)) {
+      const target = join(folder, `${side}.jpg`)
+      const format = ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80']
+      await run('/usr/bin/sips', ['-Z', String(side), ...format, source, '--out', target])
+      const shrunk = await readFile(target)
+      if (shrunk.length <= MAX_IMAGE_BYTES) return { type: 'image/jpeg', data: shrunk, ...jpegSize(shrunk) }
+    }
+    return null
+  } finally {
+    await rm(folder, { recursive: true, force: true })
   }
 }
