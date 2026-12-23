@@ -260,7 +260,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
 .announce:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } .skeleton.small { animation: none; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .go-tag { font-weight: 500; opacity: .65; font-size: 10.5px; }
 .lnk { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }

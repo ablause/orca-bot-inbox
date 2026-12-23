@@ -66,7 +66,8 @@ export function Reveal({ open, children }: { open: boolean; children?: unknown }
       // reopened while it was closing: its content did not change size, so nothing else calls it back
       if (frame.classList.contains('closing') && inner.current) frame.style.height = `${inner.current.offsetHeight}px`
       frame.classList.remove('closing')
-      return
+      const settled = setTimeout(() => frame.classList.remove('moving'), revealMs())
+      return () => clearTimeout(settled)
     }
     frame.classList.remove('still')
     frame.classList.add('closing', 'moving')
@@ -112,17 +113,20 @@ export function useTitleUnfold(open: boolean) {
   return { title, shown }
 }
 
-/** Keeps a row under the pointer while the card open above it folds. The wheel takes over at once. */
+/** Keeps a row under the pointer while the card open above it folds. Any gesture of the person takes over at once. */
 export function holdInPlace(element: Element): void {
   const top = element.getBoundingClientRect().top
   const until = performance.now() + revealMs() + 100
-  let released = false
-  addEventListener('wheel', () => (released = true), { once: true, passive: true })
+  const gestures = new AbortController()
+  // captured, so the key press that opened the row does not release it itself
+  for (const gesture of ['wheel', 'keydown', 'pointerdown', 'touchmove'])
+    addEventListener(gesture, () => gestures.abort(), { capture: true, passive: true, signal: gestures.signal })
   const step = () => {
-    if (released || !element.isConnected) return
+    if (gestures.signal.aborted) return
+    if (!element.isConnected || performance.now() > until) return gestures.abort()
     const drift = element.getBoundingClientRect().top - top
     if (Math.abs(drift) > 0.5) scrollBy(0, drift)
-    if (performance.now() < until) requestAnimationFrame(step)
+    requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
 }

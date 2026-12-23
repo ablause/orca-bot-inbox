@@ -317,7 +317,9 @@ function BotStrip({
 }
 
 type DetailState =
-  { status: 'loading' } | { status: 'ready'; detail: ItemDetail } | { status: 'failed'; reason: string }
+  | { status: 'loading' }
+  | { status: 'ready'; detail: ItemDetail; questionId: string | null }
+  | { status: 'failed'; reason: string }
 
 /** Past this many characters the description folds under "Details", so the decision stays on screen. */
 const LONG_DESCRIPTION = 480
@@ -965,6 +967,10 @@ function Detail({
   </div>`
 }
 
+/** Content read for an earlier question is not shown: its replies would answer the one the bot asks now. */
+const currentDetail = (item: BotItem, state: DetailState | undefined): DetailState | undefined =>
+  state?.status === 'ready' && state.questionId !== item.questionId ? undefined : state
+
 /** What the replies picked in a card belong to: other questions start over with none picked. */
 const asksKey = (state: DetailState | undefined): string =>
   state?.status === 'ready' ? JSON.stringify(state.detail.decisions) : ''
@@ -1048,7 +1054,7 @@ function Row({
         ${
           expanded
             ? html`<span class="ask clamp1" key="stands"
-                ><span class="by">${by ?? bot}</span
+                ><span class="by">${bot}</span
                 ><span class="swap"> ${waitLine(item)} · ${whenLabel(item.createdAt, now)}</span></span
               >`
             : html`<span class="ask clamp1" key="asks"
@@ -1231,7 +1237,7 @@ function Group({
                     now=${board.loadedAt}
                     showBot=${showBot}
                     expanded=${actions.expanded === item.number}
-                    detail=${actions.details[item.number]}
+                    detail=${currentDetail(item, actions.details[item.number])}
                     openNote=${actions.openNote?.number === item.number ? actions.openNote.text : null}
                     folds=${actions.foldsOpen?.number === item.number ? actions.foldsOpen : null}
                     snoozedHere=${board.snoozedHere.includes(item.number)}
@@ -1408,27 +1414,38 @@ export function App() {
     }
   }
 
-  async function toggleItem(item: BotItem): Promise<void> {
+  async function toggleItem(item: BotItem, hold = true): Promise<void> {
     if (expanded === item.number) return setExpanded(null)
-    const row = expanded === null ? null : document.getElementById(`item-${item.number}`)
+    const row = expanded === null || !hold ? null : document.getElementById(`item-${item.number}`)
     if (row) holdInPlace(row)
     markSeen(item)
     setExpanded(item.number)
     setOpenNote(null)
-    await loadDetail(item)
+    await loadDetail(item, true)
   }
 
-  /** Reads an item's content; what was read before stays on screen until the new one is there. */
-  async function loadDetail(item: BotItem): Promise<void> {
-    const unlessRead = (next: DetailState) =>
-      setDetails((all) => (all[item.number]?.status === 'ready' ? all : { ...all, [item.number]: next }))
-    unlessRead({ status: 'loading' })
+  // the latest read of each item: an older one that answers after it is dropped
+  const reads = useRef<Record<number, number>>({})
+  /** Reads an item's content; what was read for the same question stays on screen until the new one is there. */
+  async function loadDetail(item: BotItem, retry = false): Promise<void> {
+    const read = (reads.current[item.number] ?? 0) + 1
+    reads.current[item.number] = read
+    const isLatest = () => reads.current[item.number] === read
+    setDetails((all) => {
+      const known = currentDetail(item, all[item.number])
+      const keep = known && (known.status !== 'failed' || !retry)
+      return keep ? all : { ...all, [item.number]: { status: 'loading' } }
+    })
     try {
       const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
-      setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail } }))
+      if (!isLatest()) return
+      setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail, questionId: item.questionId } }))
     } catch (failure) {
+      if (!isLatest()) return
       const reason = failure instanceof Error ? failure.message : String(failure)
-      unlessRead({ status: 'failed', reason })
+      setDetails((all) =>
+        all[item.number]?.status === 'ready' ? all : { ...all, [item.number]: { status: 'failed', reason } }
+      )
     }
   }
 
@@ -1496,7 +1513,8 @@ export function App() {
       )
       return
     }
-    if (expanded !== item.number) void toggleItem(item)
+    // brought to the top below, so it must not be held where it is
+    if (expanded !== item.number) void toggleItem(item, false)
     setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), REVEAL_MS)
   }, [focus, board])
 
