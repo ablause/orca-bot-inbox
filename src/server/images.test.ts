@@ -108,6 +108,11 @@ test('refuses what is too large, of another kind, cut short, or gone, before it 
     await refused('cut.png', png(10, 10).subarray(0, 12))
     await refused('cut.jpg', jpeg(10, 10, 1).subarray(0, 20))
     await refused('no-size.png', png(0, 10))
+    // markers a decoder skips without a length, which would hide the real frame behind a small one
+    const [start, rest] = [jpeg(10, 10, 1).subarray(0, 2), jpeg(10, 10, 1).subarray(2)]
+    for (const marker of [0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda])
+      await refused('hidden.jpg', Buffer.concat([start, Buffer.from([0xff, marker, 0, 2]), rest]))
+    await refused('no-length.jpg', Buffer.concat([start, Buffer.from([0xff, 0xe0, 0, 0]), rest]))
     await refused('gone.png')
     // a folder is no regular file
     await refused('.')

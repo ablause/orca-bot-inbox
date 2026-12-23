@@ -53,7 +53,11 @@ function jpegSize(data: Buffer): ImageSize {
       at += 1
       continue
     }
+    // a marker with no length, or the image's own data, has no place before the frame: a decoder would
+    // step over it differently and find another size than the one checked here
+    if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xda)) break
     const length = data.readUInt16BE(at + 2)
+    if (length < 2) break
     if (marker === 0xe1) {
       try {
         // XMP uses the same marker, and says nothing of it
