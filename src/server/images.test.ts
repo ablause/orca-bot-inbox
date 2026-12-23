@@ -96,6 +96,12 @@ test('refuses a path outside the attachments folder, and a link that leads out o
     await symlink(join(attachments, 'upload', 'mockup.png'), wayIn)
     assert.equal(await readPicture(wayIn, attachments), null)
 
+    // a data folder behind a link, whichever way the path is written
+    const linked = join(outside, 'data')
+    await symlink(attachments, linked)
+    for (const from of [linked, await disk.realpath(attachments)])
+      assert.ok(await readPicture(join(from, 'upload', 'mockup.png'), linked), from)
+
     // the same file is read once its own folder is the one allowed: only the place refused it
     assert.ok(await readPicture(secret, outside))
   }))
@@ -199,8 +205,10 @@ if (process.platform !== 'win32')
     withFolders(async (attachments) => {
       const pipe = join(attachments, 'upload', 'pipe.png')
       execFileSync('mkfifo', [pipe])
-      const held = new Promise((resolve) => setTimeout(resolve, 2000, 'held'))
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const held = new Promise((resolve) => (timer = setTimeout(resolve, 2000, 'held')))
       const answer = await Promise.race([readPicture(pipe, attachments), held])
+      clearTimeout(timer)
       // a writer lets a read that was held end, so the tests can too
       if (answer === 'held') await (await open(pipe, 'r+')).close()
       assert.equal(answer, null)

@@ -96,11 +96,13 @@ type Attachment = ImageSize & { type: Picture['type']; data: Buffer; bytes: numb
 
 /** The checks every file goes through, and its first `limit` bytes; null for one that fails any. */
 async function openAttachment(path: string, folder: string, limit: number): Promise<Attachment | null> {
-  // before the disk is touched: on Windows, resolving a network path would contact that computer
-  if (!isAbsolute(path) || !isInside(folder, path)) return null
+  if (!isAbsolute(path)) return null
   try {
+    const root = await realpath(folder)
+    // before the file is touched: on Windows, resolving a network path would contact that computer
+    if (!isInside(folder, path) && !isInside(root, path)) return null
     const real = await realpath(path)
-    if (!isInside(await realpath(folder), real)) return null
+    if (!isInside(root, real)) return null
     // a link put there since is refused, and a pipe does not hold the read; Windows has neither flag
     const file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
     try {
