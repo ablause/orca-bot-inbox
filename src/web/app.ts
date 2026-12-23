@@ -622,8 +622,13 @@ function Detail({
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
     const element = clampRef.current
-    if (element && !explained) setClipped(element.scrollHeight > element.clientHeight + 1)
-  })
+    if (!element || explained) return
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [explained, state])
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
   const [historyOpen, setHistoryOpen] = useState(folds.includes('history'))
   const [historyAll, setHistoryAll] = useState(false)
