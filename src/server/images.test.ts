@@ -59,6 +59,11 @@ test('reads a PNG or a JPEG of the attachments folder, with the size a browser d
     // a phone photo stored on its side
     const turned = await file('turned.jpg', jpeg(400, 300, 6))
     assert.deepEqual([turned?.width, turned?.height], [300, 400])
+    // the same photo as cameras write it, with XMP after its EXIF under the same marker
+    const exif = jpeg(400, 300, 6)
+    const xmp = Buffer.from('\xff\xe1\x00\x0ahttp://a', 'latin1')
+    const tagged = await file('tagged.jpg', Buffer.concat([exif.subarray(0, 38), xmp, exif.subarray(38)]))
+    assert.deepEqual([tagged?.width, tagged?.height], [300, 400])
     // the first bytes decide, not the name
     assert.equal((await file('really-a-png.jpg', png(10, 10)))?.type, 'image/png')
   }))

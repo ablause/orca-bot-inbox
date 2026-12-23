@@ -7,6 +7,7 @@ import {
   fittedSize,
   moreLabel,
   NEEDS_YOU_CAP,
+  opensWhole,
   pressedPoint,
   prSummary,
   ROW_CAP,
@@ -262,6 +263,19 @@ test('a press on an image names the pixel under it, whole or cut', () => {
   assert.deepEqual(pressedPoint({ x: 150, y: 75 }, { width: 300, height: 150 }, size, 'whole'), { x: 600, y: 300 })
   // centred in a taller box, with 50 pixels above it
   assert.deepEqual(pressedPoint({ x: 150, y: 125 }, { width: 300, height: 250 }, size, 'whole'), { x: 600, y: 300 })
+  // smaller than its box, it is drawn at its own size
+  assert.deepEqual(pressedPoint({ x: 40, y: 40 }, { width: 80, height: 80 }, { width: 20, height: 20 }, 'whole'), {
+    x: 10,
+    y: 10
+  })
   // a square tile shows the image's left half
   assert.deepEqual(pressedPoint({ x: 100, y: 100 }, { width: 100, height: 100 }, size, 'start'), { x: 600, y: 600 })
+})
+
+test('an enlarged image opens whole while it still reads, and at its actual size past that', () => {
+  const stage = { width: 350, height: 860 }
+  assert.equal(opensWhole({ width: 400, height: 860 }, stage), true)
+  assert.equal(opensWhole({ width: 700, height: 500 }, stage), true)
+  assert.equal(opensWhole({ width: 1216, height: 900 }, stage), false)
+  assert.equal(opensWhole({ width: 300, height: 4000 }, stage), false)
 })

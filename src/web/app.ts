@@ -756,21 +756,22 @@ function Detail({
               // an answered question folds to one line, and stays one press away from a change
               if (!isOpen && reply !== undefined)
                 return html`<div class="answered-line">
-                  ${
-                    canAnswer || quick === 'pending'
-                      ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
-                          <${Icon} name="check" size=${13} />
-                          <span class="aq">${number}${plainText(decision.question)}</span>
-                          <span class="ar">${reply}</span>
-                          <span class="change">${strings.change}</span>
-                        </button>`
-                      : html`<p class="answered">
-                          <${Icon} name="check" size=${13} />
-                          <span class="aq">${number}${plainText(decision.question)}</span>
-                          <span class="ar">${reply}</span>
-                        </p>`
-                  }
-                </div>`
+                    ${
+                      canAnswer || quick === 'pending'
+                        ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
+                            <${Icon} name="check" size=${13} />
+                            <span class="aq">${number}${plainText(decision.question)}</span>
+                            <span class="ar">${reply}</span>
+                            <span class="change">${strings.change}</span>
+                          </button>`
+                        : html`<p class="answered">
+                            <${Icon} name="check" size=${13} />
+                            <span class="aq">${number}${plainText(decision.question)}</span>
+                            <span class="ar">${reply}</span>
+                          </p>`
+                    }
+                  </div>
+                  ${lone ? images : null}`
               // a question still to come, or left without an answer, waits as one muted line
               if (!isOpen && (canAnswer || given))
                 return html`<p class="upcoming">${number}${plainText(decision.question)}</p>`

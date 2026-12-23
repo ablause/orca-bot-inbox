@@ -179,7 +179,7 @@ const en = {
     openChat: 'Open chat',
     image: (at: number, count: number) => (count > 1 ? `Image ${at} of ${count}` : 'Image'),
     enlarge: (image: string) => `Enlarge: ${image}`,
-    imageInChat: 'Not readable here, see the chat',
+    imageUnread: 'Not readable here',
     imagesInChat: (hidden: number, count: number) =>
       hidden === count
         ? `${count} ${plural(count, 'image', 'images')}, visible only in the chat.`
@@ -391,7 +391,7 @@ const fr: Strings = {
     openChat: 'Ouvrir le chat',
     image: (at, count) => (count > 1 ? `Image ${at} sur ${count}` : 'Image'),
     enlarge: (image) => `Agrandir : ${image}`,
-    imageInChat: 'Illisible ici, à voir dans le chat',
+    imageUnread: 'Illisible ici',
     imagesInChat: (hidden, count) =>
       hidden === count
         ? `${count} ${plural(count, 'image', 'images')}, à voir dans le chat.`
@@ -595,7 +595,7 @@ const ko: Strings = {
     openChat: '채팅 열기',
     image: (at, count) => (count > 1 ? `이미지 ${at}/${count}` : '이미지'),
     enlarge: (image) => `확대: ${image}`,
-    imageInChat: '여기서 볼 수 없음, 채팅에서 확인',
+    imageUnread: '여기서 볼 수 없음',
     imagesInChat: (hidden, count) =>
       hidden === count
         ? `이미지 ${count}개는 채팅에서만 볼 수 있습니다.`

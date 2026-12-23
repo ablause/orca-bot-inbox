@@ -47,7 +47,8 @@ function jpegSize(data: Buffer): ImageSize {
     const length = data.readUInt16BE(at + 2)
     if (marker === 0xe1) {
       try {
-        turned = orientationOf(data.subarray(at + 4, at + 2 + length)) >= 5
+        // XMP uses the same marker, and says nothing of it
+        turned ||= orientationOf(data.subarray(at + 4, at + 2 + length)) >= 5
       } catch {
         // damaged EXIF: a browser ignores it too
       }

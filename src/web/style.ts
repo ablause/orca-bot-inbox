@@ -2,6 +2,7 @@
 // tiles as in its Bots list) with Linear's inbox rows: status ring, number and title, the ask in
 // grey, the age at the right. Fallbacks only show before Orca's tokens arrive.
 import { EASING, REVEAL_MS } from './reveal'
+import { IMAGE_HEIGHT } from './view'
 
 export const STYLES = `
 :root {
@@ -132,16 +133,17 @@ li.expanded .item:hover { background: transparent; }
 .pictures.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pictures.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .picture { position: relative; display: block; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: var(--muted); color: var(--muted-fg); font-size: 11px; line-height: 1.35; cursor: zoom-in; }
-.pictures.one .picture { min-width: 80px; max-width: 100%; min-height: 80px; }
+.pictures.one .picture { min-width: 80px; max-width: 100%; min-height: 80px; max-height: ${IMAGE_HEIGHT}px; }
 .pictures.two .picture { aspect-ratio: 4 / 3; }
 .pictures.many .picture { aspect-ratio: 1; }
 .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; animation: appear .15s; }
-.pictures.one .picture img { object-fit: contain; object-position: center; }
+.pictures.one .picture img { object-fit: scale-down; object-position: center; }
 /* the edge is drawn over the image, whose own background is often the panel's */
 .picture::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--input); border-radius: inherit; pointer-events: none; }
 .picture:hover::after { border-color: var(--ring); }
 .picture:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .picture[aria-busy="true"] { cursor: default; }
+.picture.unread span { text-decoration: underline; text-underline-offset: 2px; }
 .picture.unread { padding: 6px; cursor: pointer; overflow-wrap: anywhere; }
 .picture.unread:disabled { cursor: default; }
 .picture.count { font-size: 12px; cursor: pointer; }
@@ -159,7 +161,7 @@ html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .stage img { flex: none; margin: auto; display: block; outline: 1px solid var(--input); outline-offset: -1px; }
 .stage.fit { cursor: zoom-in; }
 .stage.fit img { max-width: 100%; max-height: 100%; }
-.stage.full { cursor: zoom-out; }
+.stage.full { cursor: grab; }
 .stage.full:active { cursor: grabbing; }
 /* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
