@@ -337,16 +337,22 @@ function InlineText({ parts }: { parts: Inline[] }) {
 }
 
 let showWebNote: (note: string | null) => void = () => {}
+/** Only the last link pressed may write the note: an older one can be answered later. */
+let lastOpen = 0
 
 /** Opens an address through Orca, which may ask first; when nothing opened, the panel says why. */
 async function openWeb(url: string): Promise<void> {
+  const request = ++lastOpen
+  const say = (note: string) => {
+    if (request === lastOpen) showWebNote(note)
+  }
   showWebNote(null)
   const strings = t().panel
   try {
     const answer = await orca.shell?.openExternal(url)
-    if (!answer?.opened) showWebNote(answer?.reason === 'cancelled' ? strings.linkCancelled : strings.linkNotOpened)
+    if (!answer?.opened) say(answer?.reason === 'cancelled' ? strings.linkCancelled : strings.linkNotOpened)
   } catch (failure) {
-    showWebNote(failure instanceof Error ? failure.message : String(failure))
+    say(failure instanceof Error ? failure.message : String(failure))
   }
 }
 
@@ -624,7 +630,10 @@ function Detail({
   const [clipped, setClipped] = useState(false)
   useEffect(() => {
     const element = clampRef.current
-    if (element && !explained) setClipped(element.scrollHeight > element.clientHeight + 1)
+    if (!element || explained) return
+    // folded again, the browser gives back the scroll that unfolded it, which would hide the start
+    element.scrollTop = 0
+    setClipped(element.scrollHeight > element.clientHeight + 1)
   })
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
   const [historyOpen, setHistoryOpen] = useState(folds.includes('history'))
@@ -905,7 +914,11 @@ function Detail({
       detail.explanation
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
             ${/* Tab reaching a link past the cut scrolls the text: unfold it rather than hide its start */ null}
-            <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
+            <div
+              class=${explained ? '' : 'clamp3'}
+              ref=${clampRef}
+              onScroll=${(event: Event) => (event.currentTarget as HTMLElement).scrollTop > 0 && setExplained(true)}
+            >
               <${Markdown} source=${detail.explanation} />
             </div>
             ${

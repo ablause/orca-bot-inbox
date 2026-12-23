@@ -1,7 +1,7 @@
 // The Markdown bots write (headings, lists, bold, code, rules), parsed into blocks and drawn as
 // Preact elements: no HTML string ever reaches the page, so a bot's text cannot inject markup.
 
-import { plainText } from '../detail'
+import { LINK, plainText } from '../detail'
 
 /** `href` is set on a link the panel may open: an http or https address, as `new URL` normalises it. */
 export type Inline = { kind: 'text' | 'strong' | 'em' | 'code'; text: string; href?: string }
@@ -13,19 +13,25 @@ export type Block =
   | { kind: 'quote'; inline: Inline[] }
   | { kind: 'rule' }
 
-// a link's text may hold [brackets] and its address (parentheses), one level deep each
-const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(((?:[^()]|\([^()]*\))+)\)/
-// a bare address also ends at a table pipe, a dash or quote of the prose, and Korean, Chinese or Japanese text
-const BARE_URL =
-  /https?:\/\/[^\s<>"`|\u2013\u2014\u2018-\u201f«»\u1100-\u11ff\u3000-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/
+// Korean, Chinese and Japanese letters: usually the prose resuming right after a bare address, but part
+// of it after a separator, as in /wiki/서울
+const CJK = '\\u1100-\\u11ff\\u3040-\\u30ff\\u3130-\\u318f\\u3400-\\u9fff\\uac00-\\ud7af'
+// a bare address also ends at a table pipe, a dash or quote of the prose, full-width marks, and the next address
+const BARE_URL = new RegExp(
+  `https?:\\/\\/(?:(?![,;]https?:\\/\\/)[^\\s<>"\`|\\u2013\\u2014\\u2018-\\u201f«»\\u3000-\\u303f\\uff00-\\uffef${CJK}]|(?<=[/=_\\-${CJK}])[${CJK}])+`
+)
+const CJK_NEXT = new RegExp(`^[${CJK}]`)
 const INLINE = new RegExp(
   `(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|(__[^_]+__)|(\\*[^*\\s][^*]*\\*)|(${LINK.source})|(${BARE_URL.source})`,
   'gi'
 )
 
+/** Markdown's backslash before a punctuation mark, as in `a\_b`, is not part of the text. */
+const unescape = (text: string): string => text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+
 /** The address a link may open: http and https only, without a user name, which can pass for the host. */
 function webAddress(target: string): string | null {
-  const address = target.trim().split(/\s/)[0]!.replace(/^<|>$/g, '')
+  const address = unescape(target.trim().split(/\s/)[0]!.replace(/^<|>$/g, ''))
   if (!/^https?:\/\//i.test(address) || !URL.canParse(address)) return null
   const url = new URL(address)
   return url.username || url.password ? null : url.href
@@ -33,13 +39,13 @@ function webAddress(target: string): string | null {
 
 /** A bare address without the punctuation of the sentence around it; a bracket it opened stays. */
 function trimAddress(address: string): string {
+  const count = (mark: string) => address.split(mark).length - 1
+  const extra: Record<string, number> = { ')': count(')') - count('('), ']': count(']') - count('[') }
   let end = address.length
   for (; end > 0; end--) {
-    const kept = address.slice(0, end)
-    const unopened = ['()', '[]'].some(
-      ([open, close]) => kept.endsWith(close!) && kept.split(close!).length > kept.split(open!).length
-    )
-    if (!unopened && !/[.,;:!?'’»”…*]$/.test(kept)) break
+    const last = address[end - 1]!
+    if (extra[last]! > 0) extra[last]!--
+    else if (!/[.,;:!?'’»”…*~\\]/.test(last)) break
   }
   return address.slice(0, end)
 }
@@ -69,7 +75,10 @@ export function parseInline(text: string): Inline[] {
       // underscores that open right before the address are emphasis, so the ones closing it are too
       const marks = /_+$/.exec(text.slice(0, match.index))?.[0]
       if (marks && token.endsWith(marks)) token = trimAddress(token.slice(0, -marks.length))
-      link(token, webAddress(token))
+      // cut inside its host (https://example.한국), what is left is another site: no link
+      const cutHost =
+        /^https?:\/\/[^/?#]*\.$/i.test(match[0]) && CJK_NEXT.test(text.slice(match.index! + match[0].length))
+      link(unescape(token), cutHost ? null : webAddress(token))
     }
     at = match.index! + token.length
   }

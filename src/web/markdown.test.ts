@@ -104,6 +104,11 @@ test('links: a bare address opens without the punctuation around it, also on a c
     ['_https://x.dev/a_.', 'https://x.dev/a'],
     ['see __https://x.dev/a_b__', 'https://x.dev/a_b'],
     ['https://x.dev/a_', 'https://x.dev/a_'],
+    ['https://ko.wikipedia.org/wiki/서울', 'https://ko.wikipedia.org/wiki/%EC%84%9C%EC%9A%B8'],
+    ['https://x.dev를 보세요', 'https://x.dev/'],
+    ['~~https://x.dev/a~~', 'https://x.dev/a'],
+    ['https://x.dev/a\\_b', 'https://x.dev/a_b'],
+    [`https://x.dev/a${')'.repeat(20_000)}`, 'https://x.dev/a'],
     ['https://x.dev/été', 'https://x.dev/%C3%A9t%C3%A9']
   ])
     assert.deepEqual(
@@ -111,6 +116,11 @@ test('links: a bare address opens without the punctuation around it, also on a c
       [href],
       text
     )
+  assert.deepEqual(
+    links('https://a.dev,https://b.dev').map(([, address]) => address),
+    ['https://a.dev/', 'https://b.dev/']
+  )
+  assert.deepEqual(links('https://example.한국/'), [])
   assert.deepEqual(parseMarkdown('- un\n  https://x.dev/a')[0], {
     kind: 'list',
     ordered: false,
