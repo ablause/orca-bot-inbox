@@ -300,6 +300,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .icon-button.undo { width: auto; padding: 0 6px; font-size: 11px; color: var(--fg); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
+.announce.error { color: var(--destructive); }
 .announce:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .picture img { animation: none; } .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } .skeleton.small { animation: none; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }

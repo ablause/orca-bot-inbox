@@ -120,6 +120,10 @@ const en = {
   noLongerNeedsYou: 'This item no longer needs your answer',
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   chatGone: 'This chat is no longer open in Orca',
+  computerUnknown: (bot: string) =>
+    `The panel did not say which computer ${bot} is on, so nothing was read or sent. Close it and open it again.`,
+  notSentTo: (bot: string, server: string, cause: string) =>
+    `Nothing was sent: the item could not be read on ${server}, the computer ${bot} is on (${cause}).`,
   readingYourAnswer: (bot: string, time: string) => `${bot} to read your answer, sent at ${time}`,
   unreadable: (bots: readonly string[]) =>
     bots.length === 1 ? `${bots[0]} unreadable` : `${bots.length} bots unreadable`,
@@ -340,6 +344,10 @@ const fr: Strings = {
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   chatGone: "Ce chat n'est plus ouvert dans Orca",
+  computerUnknown: (bot) =>
+    `Le panneau n'a pas dit sur quel ordinateur se trouve ${bot} : rien n'a été lu ni envoyé. Ferme-le puis rouvre-le.`,
+  notSentTo: (bot, server, cause) =>
+    `Rien n'a été envoyé : impossible de lire la carte sur ${server}, l'ordinateur de ${bot} (${cause}).`,
   readingYourAnswer: (bot, time) => `que ${bot} lise ta réponse, envoyée à ${time}`,
   unreadable: (bots) => (bots.length === 1 ? `${bots[0]} illisible` : `${bots.length} bots illisibles`),
   tooltipNothing: (missing) => `Bot Inbox : rien ne t'attend${missing}`,
@@ -546,6 +554,10 @@ const ko: Strings = {
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
+  computerUnknown: (bot) =>
+    `패널에서 ${bot} 봇이 어느 컴퓨터에 있는지 알려 주지 않아 아무것도 읽거나 보내지 않았습니다. 패널을 닫았다가 다시 여세요.`,
+  notSentTo: (bot, server, cause) =>
+    `답변을 보내지 않았습니다. ${bot} 봇이 있는 컴퓨터 ${server}에서 항목을 읽지 못했습니다 (${cause}).`,
   readingYourAnswer: (bot, time) => `${bot}의 내 답변 확인 (${time} 전송)`,
   unreadable: (bots) => (bots.length === 1 ? `읽지 못한 봇: ${bots[0]}` : `읽지 못한 봇 ${bots.length}개`),
   tooltipNothing: (missing) => `봇 받은편지함 · 답변할 항목 없음${missing}`,

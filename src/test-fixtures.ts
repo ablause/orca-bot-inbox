@@ -21,6 +21,7 @@ export const DAY = 86_400_000
 export function item(fields: Partial<BotItem> & Pick<BotItem, 'number'>): BotItem {
   return {
     bot: 'Cofounder',
+    server: null,
     status: 'needs_you',
     title: `Carte ${fields.number}`,
     question: null,

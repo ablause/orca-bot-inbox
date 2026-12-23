@@ -2,7 +2,7 @@
 // side by side, more in rows of three. A press enlarges one over the whole panel.
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import { t } from '../i18n'
-import type { ImageSize, ItemDetail, SentImage } from '../protocol'
+import type { BotItem, ImageSize, ItemDetail, SentImage } from '../protocol'
 import { Icon } from './icon'
 import { fittedSize, shownImages } from './view'
 
@@ -19,7 +19,7 @@ const READ_TRIES = 3
 const RETRY_AFTER_MS = 2_000
 
 /** One image from the worker. A worker that restarts drops the request: only that is tried again. */
-async function readImage(input: { number: number; bot: string; questionId: string | null; index: number }) {
+async function readImage(input: Pick<BotItem, 'number' | 'bot' | 'server' | 'questionId'> & { index: number }) {
   for (let attempt = 1; ; attempt++) {
     try {
       return (await orca.plugin.request('item.image', input)).image
@@ -38,19 +38,21 @@ type Point = { x: number; y: number }
 export function QuestionImages({
   images,
   bot,
+  server,
   number,
   questionId,
   onOpenChat
 }: {
   images: ItemDetail['images']
   bot: string
+  server: string | null
   number: number
   questionId: string | null
   /** Null for an item with no chat to open. */
   onOpenChat: (() => void) | null
 }) {
   const strings = t().panel
-  const question = `${bot}:${number}:${questionId}`
+  const question = `${server ?? ''}:${bot}:${number}:${questionId}`
   const [store] = useState(() => {
     if (last.question !== question) last = emptyStore(question)
     return last
@@ -68,7 +70,7 @@ export function QuestionImages({
         if (stopped) return
         if (store.sources[index]) continue
         // a card drawn again while an image is on its way waits for that same read
-        store.sources[index] = await (store.reading[index] ??= readImage({ number, bot, questionId, index }))
+        store.sources[index] = await (store.reading[index] ??= readImage({ number, bot, server, questionId, index }))
         delete store.reading[index]
         if (!stopped) setSources({ ...store.sources })
       }

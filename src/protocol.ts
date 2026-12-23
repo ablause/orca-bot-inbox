@@ -4,6 +4,11 @@ export type ItemStatus = 'needs_you' | 'in_progress' | 'waiting' | 'planned'
 /** One open item of one bot, reduced to what the item itself already shows. */
 export type BotItem = {
   bot: string
+  /**
+   * The paired Orca server the item was read on, null for this computer. Sent back with every
+   * request about the item: its number, and its bot's name, can exist on two computers.
+   */
+  server: string | null
   number: number
   status: ItemStatus
   title: string
@@ -92,8 +97,6 @@ export type Board = {
   groups: BotGroup[]
   /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
   snoozedHere: number[]
-  /** The paired Orca server each bot of another computer lives on, by bot name; this computer's bots are left out. */
-  servers?: Record<string, string>
 }
 
 declare module 'orca' {
@@ -106,23 +109,26 @@ declare module 'orca' {
      */
     'bot.avatar': { input: { bot: string }; output: { src: string | null } }
     /** One item's full content, as `orca bot item show` gives it. */
-    'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
+    'item.show': { input: { number: number; bot: string; server: string | null }; output: ItemDetail }
     /**
      * One image of the question the panel shows, by its place in `ItemDetail.images`.
      * Null when it cannot be read, or when the bot has asked something else since. One per message,
      * for the same 1 MiB cap as the mascots.
      */
     'item.image': {
-      input: { number: number; bot?: string; questionId: string | null; index: number }
+      input: { number: number; bot: string; server: string | null; questionId: string | null; index: number }
       output: { image: SentImage | null }
     }
     /** Shows the bot's workspace holding this chat, where the person answers. */
-    'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
+    'chat.open': {
+      input: { chatId: string; bot: string; server: string | null }
+      output: { opened: boolean; reason?: string }
+    }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
     /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[]; bot?: string }
+      input: { number: number; answers: { question: string; reply: string }[]; bot: string; server: string | null }
       output: { sent: boolean; reason?: string }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */

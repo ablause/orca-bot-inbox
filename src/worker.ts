@@ -119,7 +119,7 @@ async function openItems(
     const result = await cli<{ items?: unknown[]; nextCursor?: unknown }>(runner, onServer(args, environment))
     for (const raw of result.items ?? []) {
       const item = toBotItem(bot, raw as Parameters<typeof toBotItem>[1])
-      if (item) items.push(item)
+      if (item) items.push({ ...item, server: environment })
     }
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
     if (!cursor) break
@@ -133,8 +133,6 @@ export async function loadBoard(
 ): Promise<Board> {
   const bots = await botRefs(runner)
   const byId = new Map(bots.map((bot) => [bot.id, bot.name] as const))
-  const servers: Record<string, string> = {}
-  for (const bot of bots) if (bot.environment) servers[bot.name] = bot.environment
   const items: BotItem[] = []
   const failures: Board['failures'] = []
   for (let at = 0; at < bots.length; at += PARALLEL) {
@@ -158,8 +156,7 @@ export async function loadBoard(
     failures,
     loadedAt: Date.now(),
     groups: shown,
-    snoozedHere: [],
-    servers
+    snoozedHere: []
   }
 }
 
@@ -176,20 +173,12 @@ export async function avatarOf(
 }
 
 /**
- * The server an item, a chat or a bot of the last read lives on. The bot's name settles it when
- * the panel sends it; else the item's number or chat as the last read found them.
+ * The server a panel's request names for an item, null for this computer. A request that names none
+ * is refused, never taken for this computer's: another item could have the same number here.
  */
-export function environmentOf(
-  board: Board | null,
-  key: { bot?: string | null; number?: number; chatId?: string }
-): Environment {
-  const servers = board?.servers ?? {}
-  const bot =
-    key.bot ??
-    board?.items.find((item) =>
-      key.number !== undefined ? item.number === key.number : key.chatId !== undefined && item.chatId === key.chatId
-    )?.bot
-  return bot ? (servers[bot] ?? null) : null
+function serverOf({ bot, server }: { bot: string; server?: Environment }): Environment {
+  if (server === undefined) throw new Error(t().computerUnknown(bot))
+  return server
 }
 
 export async function showItem(
@@ -262,7 +251,8 @@ export async function answerItem(
   number: number,
   answers: readonly Answer[],
   alreadyAnswered: string | null = null,
-  environment: Environment = null
+  environment: Environment = null,
+  asked = ''
 ): Promise<{ sent: boolean; reason?: string; question?: string }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
@@ -270,7 +260,10 @@ export async function answerItem(
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
-  }>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment))
+  }>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment)).catch((error: unknown) => {
+    if (environment === null) throw error
+    throw new Error(t().notSentTo(asked, environment, error instanceof Error ? error.message : String(error)))
+  })
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
@@ -529,10 +522,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     return inFlight
   }
 
-  // which server an item or chat lives on comes from the last read: a worker started fresh reads first
-  const where = async (key: Parameters<typeof environmentOf>[1]) =>
-    environmentOf(latestRead ?? (await read().catch(() => null)), key)
-
   const log = (error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error)
     orca.log(`read failed: ${reason}`)
@@ -559,14 +548,16 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
-  orca.panels.handle('item.answer', async ({ number, answers, bot }) => {
+  orca.panels.handle('item.answer', async ({ number, answers, ...at }) => {
+    const environment = serverOf(at)
     const sent = await answered()
     const result = await answerItem(
       orcaCli,
       number,
       answers,
       sent[String(number)]?.question ?? null,
-      await where({ bot, number })
+      environment,
+      at.bot
     )
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
@@ -593,18 +584,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return latestRead ? publish(latestRead) : read()
   })
   orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
-  orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
-  orca.panels.handle('item.image', async ({ number, bot, questionId, index }) => ({
+  orca.panels.handle('item.show', async ({ number, ...at }) => showItem(orcaCli, number, serverOf(at)))
+  orca.panels.handle('item.image', async ({ number, questionId, index, ...at }) => ({
     // refused rather than failed: the panel asks again only when the worker itself went away
-    image: await imageOf(orcaCli, number, questionId, index, await where({ bot, number })).catch(() => null)
+    image: await imageOf(orcaCli, number, questionId, index, serverOf(at)).catch(() => null)
   }))
-  orca.panels.handle('chat.open', async ({ chatId, bot }) =>
+  orca.panels.handle('chat.open', async ({ chatId, ...at }) =>
     openChat(
       orcaCli,
       (workspaceId) => orca.host.call('workspace.open', { workspaceId }),
       chatId,
       groups,
-      await where({ bot, chatId }),
+      serverOf(at),
       async () => (await orca.host.call('workspace.list', undefined)).workspaces
     )
   )
