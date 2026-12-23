@@ -1,6 +1,7 @@
 // Each bot's mascot, as Orca's own bot list draws it. A bot's folder holds `bot.json` with
 // `"avatar": "mascot:N1"`, and the Orca app ships the drawings; both are read from disk, so the panel
-// gets them as data URLs and never touches the network.
+// gets them as data URLs and never touches the network. A paired server's bot has no folder here:
+// its mascot comes from `orca bot list`, on an Orca that names it.
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
@@ -38,6 +39,10 @@ export function appAssetDirs(options: AssetDirsOptions = {}): string[] {
 
 const APP_ASSETS = appAssetDirs()
 
+/** The mascot id an avatar names, as `N1` in `mascot:N1`; none for an upload, an emoji or no avatar. */
+export const mascotOf = (avatar: unknown): string | undefined =>
+  typeof avatar === 'string' ? MASCOT.exec(avatar)?.[1] : undefined
+
 /** The mascot id each bot named in its folder wears, keyed by bot name. */
 export async function mascotsByBot(botsDir = BOTS_DIR): Promise<Map<string, string>> {
   const found = new Map<string, string>()
@@ -49,7 +54,7 @@ export async function mascotsByBot(botsDir = BOTS_DIR): Promise<Map<string, stri
           name?: unknown
           avatar?: unknown
         }
-        const mascot = typeof bot.avatar === 'string' ? MASCOT.exec(bot.avatar)?.[1] : undefined
+        const mascot = mascotOf(bot.avatar)
         if (typeof bot.name === 'string' && mascot) found.set(bot.name, mascot)
       } catch {
         // a folder without a readable bot.json is not a bot
@@ -103,14 +108,15 @@ export function mascotFile(files: readonly string[], mascot: string): string | u
 const cache = new Map<string, string>()
 
 /**
- * Each named bot's mascot as a data URL. A bot whose folder is not on this computer (one of a
- * paired server) or an app whose drawings are elsewhere gets none: the panel draws its initial,
- * never an error.
+ * Each named bot's mascot as a data URL. `paired` holds the mascot ids of the paired servers' bots,
+ * whose folders are not on this computer. A bot in neither, or an app whose drawings are elsewhere,
+ * gets none: the panel draws its initial, never an error.
  */
 export async function botAvatars(
   names: readonly string[],
   botsDir = BOTS_DIR,
-  appAssets: readonly string[] = APP_ASSETS
+  appAssets: readonly string[] = APP_ASSETS,
+  paired: ReadonlyMap<string, string> = new Map()
 ): Promise<Record<string, string>> {
   const uploads = await uploadsByBot(names, botsDir).catch(() => new Map<string, string>())
   const uploaded: Record<string, string> = {}
@@ -118,7 +124,8 @@ export async function botAvatars(
     const src = uploads.get(name)
     if (src) uploaded[name] = src
   }
-  const mascots = await mascotsByBot(botsDir).catch(() => new Map<string, string>())
+  const local = await mascotsByBot(botsDir).catch(() => new Map<string, string>())
+  const mascots = new Map([...paired, ...local])
   if (!mascots.size) return uploaded
   for (const dir of appAssets) {
     const files = await readdir(dir).catch(() => null)
