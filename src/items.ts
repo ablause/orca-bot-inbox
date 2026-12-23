@@ -173,7 +173,7 @@ type RawItem = {
   status?: unknown
   title?: unknown
   createdAt?: unknown
-  question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: unknown } | null
+  question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: unknown; images?: unknown } | null
   wait?: { text?: unknown } | null
   chat?: { id?: unknown } | null
   links?: unknown
@@ -244,6 +244,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
     title,
     question,
     questionId: typeof raw.question?.eventId === 'string' ? raw.question.eventId : null,
+    images: Array.isArray(raw.question?.images) ? raw.question.images.length : 0,
     answeredAt: null,
     quickReply: status === 'needs_you' ? quickReplyOf(raw.question) : null,
     waitsOn,

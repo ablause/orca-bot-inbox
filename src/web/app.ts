@@ -1024,6 +1024,18 @@ function Row({
                 ></span
               >`
         }
+        ${
+          // no chip: a chip is one of the states competing for the line's end, and this one must always show
+          item.images && !expanded
+            ? html`<span
+                class="with-images tabular"
+                role="img"
+                aria-label=${strings.withImages(item.images)}
+                title=${strings.withImages(item.images)}
+                ><${Icon} name="image" size=${13} />${item.images > 1 ? item.images : null}</span
+              >`
+            : null
+        }
         ${(() => {
           // one chip closing the second line, so the title keeps its width folded or not: the one that
           // most needs a look wins, and both stay in its tooltip and in the unfolded card
@@ -1413,7 +1425,13 @@ export function App() {
   /** The content is read live, the board now and then: a question the bot changed since is taken from the content. */
   function adoptQuestion(item: BotItem, detail: ItemDetail): void {
     const question = detail.decisions.map((decision) => decision.question).join(' · ') || null
-    const asked = { question, questionId: detail.questionId, quickReply: null, answeredAt: null }
+    const asked = {
+      question,
+      questionId: detail.questionId,
+      images: detail.images.length,
+      quickReply: null,
+      answeredAt: null
+    }
     setBoard(
       (shown) =>
         shown && {

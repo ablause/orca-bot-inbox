@@ -104,6 +104,7 @@ li.expanded .swap, li.folding .swap { animation: appear .18s ease-out; }
 .item .by { color: var(--fg); opacity: .8; }
 .item .age { justify-self: end; padding-top: 1px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; transition: opacity .15s; }
 li.expanded .item .age { opacity: 0; }
+.with-images { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--fg); }
 .chip { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .chip.overdue { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
 .chip.danger { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }

@@ -13,6 +13,8 @@ export type BotItem = {
   waitsOn: string | null
   /** The event of the question the bot asks now: an answer is tied to it, a new question is not. */
   questionId: string | null
+  /** How many images the bot attached to that question: the row says so before it is answered. */
+  images: number
   /** The reply the bot recommends when it asks one question: what the row offers in one gesture. */
   quickReply: { question: string; label: string } | null
   /** When an answer to that question left this panel, while the bot has not taken it yet. */

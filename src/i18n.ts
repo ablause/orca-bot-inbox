@@ -178,6 +178,7 @@ const en = {
     openChatOf: (bot: string) => `Open ${bot}'s chat`,
     openChat: 'Open chat',
     image: (at: number, count: number) => (count > 1 ? `Image ${at} of ${count}` : 'Image'),
+    withImages: (count: number) => `${count} ${plural(count, 'image', 'images')} with the question`,
     enlarge: (image: string) => `Enlarge: ${image}`,
     imageUnread: 'Not readable here',
     imagesInChat: (hidden: number, count: number) =>
@@ -391,6 +392,7 @@ const fr: Strings = {
     openChatOf: (bot) => `Ouvrir le chat de ${bot}`,
     openChat: 'Ouvrir le chat',
     image: (at, count) => (count > 1 ? `Image ${at} sur ${count}` : 'Image'),
+    withImages: (count) => `${count} ${plural(count, 'image', 'images')} avec la question`,
     enlarge: (image) => `Agrandir : ${image}`,
     imageUnread: 'Illisible ici',
     imagesInChat: (hidden, count) =>
@@ -596,6 +598,7 @@ const ko: Strings = {
     openChatOf: (bot) => `${bot} 채팅 열기`,
     openChat: '채팅 열기',
     image: (at, count) => (count > 1 ? `이미지 ${at}/${count}` : '이미지'),
+    withImages: (count) => `질문에 이미지 ${count}개 첨부됨`,
     enlarge: (image) => `확대: ${image}`,
     imageUnread: '여기서 볼 수 없음',
     imagesInChat: (hidden, count) =>
