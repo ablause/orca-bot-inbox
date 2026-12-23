@@ -5,7 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
 import { questionImages, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
+import type { Board, BotGroup, BotItem, ImageSize, ItemDetail, SentImage } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
@@ -180,13 +180,16 @@ export function environmentOf(
   return bot ? (servers[bot] ?? null) : null
 }
 
-type ReadPicture = (path: string) => Promise<Picture | null>
+const measurePicture = async (path: string): Promise<ImageSize | null> => {
+  const picture = await readPicture(path)
+  return picture && { width: picture.width, height: picture.height }
+}
 
 export async function showItem(
   runner: Runner,
   number: number,
   environment: Environment = null,
-  read: ReadPicture = readPicture
+  measure: (path: string) => Promise<ImageSize | null> = measurePicture
 ): Promise<ItemDetail> {
   const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
   const detail = toItemDetail(raw)
@@ -194,16 +197,13 @@ export async function showItem(
   if (environment) return detail
   // the sizes come with the content, so the panel keeps each image's place before it arrives
   const images = await Promise.all(
-    questionImages(raw).map(async ({ name, path }) => {
-      const picture = await read(path)
-      return { name, size: picture && { width: picture.width, height: picture.height } }
-    })
+    questionImages(raw).map(async ({ name, path }) => ({ name, size: await measure(path) }))
   )
   return { ...detail, images }
 }
 
 /**
- * One image of the item's question as a data URL, or null. The panel names it by its place, never by
+ * One image of the item's question, or null. The panel names it by its place, never by
  * a path, and says which question it shows: the item is read again, and another question's image is
  * never passed for the one asked.
  */
@@ -213,14 +213,16 @@ export async function imageOf(
   questionId: string | null,
   index: number,
   environment: Environment = null,
-  read: ReadPicture = readPicture
-): Promise<string | null> {
+  read: (path: string) => Promise<Picture | null> = readPicture
+): Promise<SentImage | null> {
   if (environment) return null
   const raw = await cli<RawShow>(runner, ['bot', 'item', 'show', String(number)])
   const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
   const image = asked.find((_, place) => place === index)
   const picture = image ? await read(image.path) : null
-  return picture && `data:${picture.type};base64,${picture.data.toString('base64')}`
+  if (!picture) return null
+  const { type, data, width, height } = picture
+  return { src: `data:${type};base64,${data.toString('base64')}`, width, height }
 }
 
 /** One question of the item and the reply the person chose or wrote for it. */
@@ -577,7 +579,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
   orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
   orca.panels.handle('item.image', async ({ number, bot, questionId, index }) => ({
-    src: await imageOf(orcaCli, number, questionId, index, await where({ bot, number }))
+    // refused rather than failed: the panel asks again only when the worker itself went away
+    image: await imageOf(orcaCli, number, questionId, index, await where({ bot, number })).catch(() => null)
   }))
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(

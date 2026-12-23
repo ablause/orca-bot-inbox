@@ -519,7 +519,9 @@ test('an unfolded item says the size of each image, and which ones the panel can
     { path: '/store/une.png', name: 'une.png' },
     { path: '/store/lourde.png', name: 'lourde.png' }
   ])
-  const detail = await showItem(runner, 12, null, async (path) => (path === '/store/une.png' ? picture() : null))
+  const detail = await showItem(runner, 12, null, async (path) =>
+    path === '/store/une.png' ? { width: 1200, height: 900 } : null
+  )
   assert.deepEqual(detail.images, [
     { name: 'une.png', size: { width: 1200, height: 900 } },
     { name: 'lourde.png', size: null }
@@ -547,7 +549,11 @@ test('an image is asked for by its place in the question shown, and no other que
     paths.push(path)
     return picture()
   }
-  assert.equal(await imageOf(runner, 12, 'e1', 1, null, read), 'data:image/png;base64,AAAA')
+  assert.deepEqual(await imageOf(runner, 12, 'e1', 1, null, read), {
+    src: 'data:image/png;base64,AAAA',
+    width: 1200,
+    height: 900
+  })
   assert.deepEqual(paths, ['/store/deux.png'])
   assert.equal(await imageOf(runner, 12, 'e0', 1, null, read), null)
   assert.equal(await imageOf(runner, 12, 'e1', 2, null, read), null)
@@ -564,9 +570,9 @@ test('the largest image and the fullest item each fit in one panel message', asy
   const read = async () => picture(MAX_IMAGE_BYTES)
   // Orca attaches twenty images at most, with names of 200 bytes at most
   const full = Array.from({ length: 20 }, () => ({ path: '/store/une.png', name: 'n'.repeat(200) }))
-  const src = await imageOf(illustrated(full), 12, 'e1', 0, null, read)
-  assert.ok(src)
-  assert.ok(Buffer.byteLength(JSON.stringify({ src })) < cap - room)
+  const image = await imageOf(illustrated(full), 12, 'e1', 0, null, read)
+  assert.ok(image)
+  assert.ok(Buffer.byteLength(JSON.stringify({ image })) < cap - room)
   // the content carries sizes, never the images themselves
-  assert.ok(Buffer.byteLength(JSON.stringify(await showItem(illustrated(full), 12, null, read))) < room)
+  assert.ok(Buffer.byteLength(JSON.stringify(await showItem(illustrated(full), 12))) < room)
 })

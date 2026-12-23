@@ -153,16 +153,18 @@ li.expanded .item:hover { background: transparent; }
 /* the list behind keeps its place: neither the wheel nor the arrows reach it */
 html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* drawn on top, reached after the image: Tab goes from it to its buttons */
-.viewer-bar { order: -1; flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); }
-.viewer-name { flex: 1; font-size: 12px; color: var(--muted-fg); }
-.viewer .icon-button[aria-disabled="true"] { opacity: .5; cursor: default; }
-.stage { flex: 1; min-height: 0; display: flex; overflow: auto; overscroll-behavior: contain; }
+.viewer-bar { order: -1; flex: none; display: flex; align-items: center; padding: 6px 4px 6px 10px; border-bottom: 1px solid var(--border); }
+.viewer-name { margin-right: 4px; white-space: nowrap; font-size: 12px; color: var(--muted-fg); }
+.viewer-gap { flex: 1; }
+.zoom-level { flex: none; width: 38px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-fg); font-size: 11px; cursor: pointer; }
+.zoom-level:hover { background: var(--hover); color: var(--fg); }
+.zoom-level:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.viewer-bar button[aria-disabled="true"] { opacity: .5; background: transparent; color: var(--muted-fg); cursor: default; }
+.stage { position: relative; flex: 1; min-height: 0; display: flex; overflow: auto; overscroll-behavior: contain; }
 .stage:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.stage img { flex: none; margin: auto; display: block; outline: 1px solid var(--input); outline-offset: -1px; }
-.stage.fit { cursor: zoom-in; }
-.stage.fit img { max-width: 100%; max-height: 100%; }
-.stage.full { cursor: grab; }
-.stage.full:active { cursor: grabbing; }
+.stage img { flex: none; margin: auto; display: block; max-width: none; outline: 1px solid var(--input); outline-offset: -1px; cursor: zoom-in; user-select: none; -webkit-user-drag: none; }
+.stage.zoomed img { cursor: grab; }
+.stage.dragging, .stage.dragging img { cursor: grabbing; }
 /* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .replies li { display: block; padding: 0; font-size: 13px; }

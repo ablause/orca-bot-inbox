@@ -199,8 +199,6 @@ export function snoozeChoices(now: number): { label: string; until: number; name
     .map((choice) => ({ ...choice, name: strings.name(choice.until), when: strings.when(choice.until) }))
 }
 
-export type Point = { x: number; y: number }
-
 /** The images a question shows before the rest fold behind a count, as in Orca. */
 const IMAGES_SHOWN = 5
 /** The tallest a lone image stands in a card, Orca's own limit. */
@@ -224,26 +222,4 @@ export function shownImages(
 export function fittedSize(size: ImageSize): ImageSize {
   const scale = Math.min(1, IMAGE_HEIGHT / size.height)
   return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) }
-}
-
-/** Whether an enlarged image opens whole: at half its size it still reads, below that it opens at its actual size. */
-export const opensWhole = (size: ImageSize, stage: ImageSize): boolean =>
-  Math.min(stage.width / size.width, stage.height / size.height) >= 0.5
-
-/**
- * The image's own pixel under a point of the box it is drawn in: `whole` when the box shows all of
- * it, centred, `start` when it fills the box from its top left corner and the rest is cut.
- */
-export function pressedPoint(at: Point, box: ImageSize, size: ImageSize, drawn: 'whole' | 'start'): Point {
-  const across = box.width / size.width
-  const down = box.height / size.height
-  if (drawn === 'start') {
-    const scale = Math.max(across, down)
-    return { x: at.x / scale, y: at.y / scale }
-  }
-  const scale = Math.min(across, down, 1)
-  return {
-    x: (at.x - (box.width - size.width * scale) / 2) / scale,
-    y: (at.y - (box.height - size.height * scale) / 2) / scale
-  }
 }

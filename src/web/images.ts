@@ -2,16 +2,16 @@
 // side by side, more in rows of three. A press enlarges one over the whole panel.
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact.mjs'
 import { t } from '../i18n'
-import type { ImageSize, ItemDetail } from '../protocol'
+import type { ImageSize, ItemDetail, SentImage } from '../protocol'
 import { Icon } from './icon'
-import { fittedSize, opensWhole, pressedPoint, shownImages, type Point } from './view'
+import { fittedSize, shownImages } from './view'
 
-/** What each place holds: its data URL once read, null when the read failed, nothing before. */
-type Sources = Record<number, string | null>
+/** What each place holds: its image once read, null when the read failed, nothing before. */
+type Sources = Record<number, SentImage | null>
 
 // The pictures of the last question drawn, so a card that moves to another group, or opens again,
 // shows them at once. One question at a time: the panel can stay open for days.
-type Store = { question: string; sources: Sources; reading: Record<number, Promise<string | null>>; all: boolean }
+type Store = { question: string; sources: Sources; reading: Record<number, Promise<SentImage | null>>; all: boolean }
 const emptyStore = (question: string): Store => ({ question, sources: {}, reading: {}, all: false })
 let last = emptyStore('')
 
@@ -22,7 +22,7 @@ const RETRY_AFTER_MS = 2_000
 async function readImage(input: { number: number; bot: string; questionId: string | null; index: number }) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return (await orca.plugin.request('item.image', input)).src
+      return (await orca.plugin.request('item.image', input)).image
     } catch {
       if (attempt === READ_TRIES) return null
       await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS))
@@ -33,7 +33,7 @@ async function readImage(input: { number: number; bot: string; questionId: strin
 /** While an image is enlarged, the keys are its own: none may answer the question or move the list behind it. */
 export const isViewingImage = (): boolean => document.querySelector('dialog[open]') !== null
 
-type Viewed = { index: number; at: Point | null; size: ImageSize }
+type Point = { x: number; y: number }
 
 export function QuestionImages({
   images,
@@ -57,7 +57,7 @@ export function QuestionImages({
   })
   const [sources, setSources] = useState<Sources>(store.sources)
   const [all, setAll] = useState(store.all)
-  const [viewed, setViewed] = useState<Viewed | null>(null)
+  const [viewed, setViewed] = useState<number | null>(null)
   const { shown, more, hidden } = shownImages(images, all)
   const wanted = shown.map(({ index }) => index).join()
   useEffect(() => {
@@ -94,17 +94,18 @@ export function QuestionImages({
     store.sources[index] = null
     setSources({ ...store.sources })
   }
-  const readable = shown.filter(({ index }) => sources[index])
+  const readable = shown.flatMap(({ index }) => (sources[index] ? [index] : []))
+  const viewedImage = viewed === null ? null : sources[viewed]
   const layout = shown.length === 1 ? 'one' : shown.length === 2 ? 'two' : 'many'
   return html`<div class="images" ref=${root}>
     ${
       shown.length
         ? html`<div class=${`pictures ${layout}`}>
             ${shown.map(({ index, size }) => {
-              const src = sources[index]
+              const image = sources[index]
               const place =
                 layout === 'one' ? `width:${fittedSize(size).width}px;aspect-ratio:${size.width}/${size.height}` : ''
-              if (src === null)
+              if (image === null)
                 return html`<button
                   key=${index}
                   class="picture unread"
@@ -118,26 +119,13 @@ export function QuestionImages({
                 key=${index}
                 class="picture"
                 style=${place}
-                aria-disabled=${!src}
-                aria-busy=${!src}
+                aria-disabled=${!image}
+                aria-busy=${!image}
                 aria-label=${strings.enlarge(label(index))}
                 title=${strings.enlarge(label(index))}
-                onClick=${(event: MouseEvent) => {
-                  if (!src) return
-                  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                  // a press by the keyboard names no point: the image then opens on its start
-                  const at = event.detail
-                    ? pressedPoint(
-                        { x: event.clientX - box.left, y: event.clientY - box.top },
-                        box,
-                        size,
-                        layout === 'one' ? 'whole' : 'start'
-                      )
-                    : null
-                  setViewed({ index, at, size })
-                }}
+                onClick=${() => image && setViewed(index)}
               >
-                ${src ? html`<img src=${src} alt="" onError=${() => failed(index)} />` : null}
+                ${image ? html`<img src=${image.src} alt="" onError=${() => failed(index)} />` : null}
               </button>`
             })}
             ${
@@ -167,14 +155,15 @@ export function QuestionImages({
         : null
     }
     ${
-      viewed && sources[viewed.index]
+      viewed !== null && viewedImage
         ? html`<${Viewer}
-            viewed=${viewed}
-            src=${sources[viewed.index]!}
-            size=${viewed.size}
-            label=${label(viewed.index)}
-            readable=${readable.map(({ index }) => index)}
-            onView=${(index: number) => setViewed({ index, at: null, size: images[index]!.size! })}
+            image=${viewedImage}
+            label=${label(viewed)}
+            index=${viewed}
+            total=${images.length}
+            many=${readable.length > 1}
+            onMove=${(step: number) =>
+              setViewed(readable[(readable.indexOf(viewed) + step + readable.length) % readable.length]!)}
             onClose=${() => setViewed(null)}
           />`
         : null
@@ -182,161 +171,262 @@ export function QuestionImages({
   </div>`
 }
 
+const MAX_SCALE = 8
+const STEP = 1.5
+const DRAG_THRESHOLD = 4
+const PAN_STEP = 60
+/** A trackpad keeps sending events after the fingers lift; they belong to the gesture that started them. */
+const GESTURE_GAP_MS = 250
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1]
+}
+
 /**
- * One image over the whole panel. The panel is narrow, so fitting a wide image to it would hardly
- * enlarge it: such an image opens at its actual size, on the point pressed, and is dragged or
- * scrolled from there. A press goes to the whole image and back.
+ * Browsers do not say which device scrolled. A trackpad scrolls in fine pixel steps, often sideways
+ * too, and Chromium reports its legacy `wheelDeltaY` as exactly -3 times `deltaY`; a mouse wheel
+ * moves in whole notches.
+ */
+function fromTrackpad(event: WheelEvent): boolean {
+  if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return false
+  if (event.deltaX !== 0 || !Number.isInteger(event.deltaY)) return true
+  const legacy = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
+  return legacy !== undefined && legacy !== 0 && legacy === -3 * event.deltaY
+}
+
+/** A press on the stage's scrollbars lands on the stage itself and must not close the viewer. */
+function onScrollbar(event: MouseEvent): boolean {
+  const stage = event.currentTarget as HTMLElement
+  const box = stage.getBoundingClientRect()
+  return event.clientX - box.left >= stage.clientWidth || event.clientY - box.top >= stage.clientHeight
+}
+
+/** A press under way: where it began, on the image or beside it, and whether it moved since. */
+type Drag = Point & { left: number; top: number; onImage: boolean; moved: boolean }
+
+/** A point of the image, as fractions of its size, to keep under a point of the stage. */
+type Anchor = { fx: number; fy: number; sx: number; sy: number }
+
+/**
+ * One image over the whole panel, as in the author's GitHub Pull Requests plugin. It opens whole; a
+ * press toggles its actual size at the point pressed, a mouse wheel or a pinch zooms around the
+ * pointer, and a drag, a trackpad scroll or the arrow keys pan the zoomed image.
  */
 function Viewer({
-  viewed,
-  src,
-  size,
+  image,
   label,
-  readable,
-  onView,
+  index,
+  total,
+  many,
+  onMove,
   onClose
 }: {
-  viewed: Viewed
-  src: string
-  size: ImageSize
+  image: SentImage
   label: string
-  readable: number[]
-  onView: (index: number) => void
+  /** Its place among all the question's images, those folded or left to the chat included. */
+  index: number
+  total: number
+  /** Whether another image can be enlarged too. */
+  many: boolean
+  onMove: (step: number) => void
   onClose: () => void
 }) {
   const strings = t().panel
   const dialog = useRef<HTMLDialogElement | null>(null)
-  const stage = useRef<HTMLDivElement | null>(null)
-  const picture = useRef<HTMLImageElement | null>(null)
-  const [full, setFull] = useState(true)
-  const [larger, setLarger] = useState(false)
-  const target = useRef<Point | null>(viewed.at)
-  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const imageRef = useRef<HTMLImageElement | null>(null)
+  const [stage, setStage] = useState<ImageSize | null>(null)
+  /** Null while the image stands whole, whatever the panel's size. */
+  const [zoom, setZoom] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const anchor = useRef<Anchor | null>(null)
+  const drag = useRef<Drag | null>(null)
+  const trackpadUntil = useRef(0)
+
+  const fit = stage ? Math.min(1, stage.width / image.width, stage.height / image.height) : 1
+  const scale = zoom ?? fit
+  const zoomed = zoom !== null
+  // several wheel events can come before the next draw: each goes on from the last
+  const current = useRef({ fit, scale })
+  current.current = { fit, scale }
+
   useLayoutEffect(() => {
     dialog.current?.showModal()
-    // the stage holds the focus, so the arrows scroll the image at once
-    stage.current?.focus()
-  }, [])
-  useLayoutEffect(() => {
-    const box = stage.current!
-    setFull(!opensWhole(size, { width: box.clientWidth, height: box.clientHeight }))
-    const measure = () => setLarger(size.width > box.clientWidth || size.height > box.clientHeight)
+    const element = stageRef.current!
+    element.focus()
+    const measure = () => setStage({ width: element.clientWidth, height: element.clientHeight })
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(box)
+    observer.observe(element)
     return () => observer.disconnect()
-  }, [viewed.index])
+  }, [])
+
+  useEffect(() => {
+    if (zoom !== null && zoom <= fit * 1.001) setZoom(null)
+  }, [fit])
+
   useLayoutEffect(() => {
-    const box = stage.current
-    if (!box || !full) return
-    const at = target.current ?? { x: 0, y: 0 }
-    box.scrollLeft = at.x - box.clientWidth / 2
-    box.scrollTop = at.y - box.clientHeight / 2
-  }, [full, viewed])
-  const go = (step: number) => {
-    const next = readable[readable.indexOf(viewed.index) + step]
-    if (next === undefined) return
-    target.current = null
-    onView(next)
+    const element = stageRef.current
+    const picture = imageRef.current
+    const target = anchor.current
+    anchor.current = null
+    if (!element || !picture || !target) return
+    element.scrollLeft = picture.offsetLeft + target.fx * picture.offsetWidth - target.sx
+    element.scrollTop = picture.offsetTop + target.fy * picture.offsetHeight - target.sy
+  }, [scale])
+
+  /** Zooms to `next`, keeping the image point under the client point (the stage's centre by default) in place. */
+  const zoomTo = (next: number, client?: Point) => {
+    const element = stageRef.current
+    const picture = imageRef.current?.getBoundingClientRect()
+    if (!element || !picture) return
+    const { fit } = current.current
+    const clamped = Math.min(Math.max(next, fit), MAX_SCALE)
+    const box = element.getBoundingClientRect()
+    const x = client?.x ?? box.left + box.width / 2
+    const y = client?.y ?? box.top + box.height / 2
+    anchor.current = {
+      fx: Math.min(Math.max((x - picture.left) / picture.width, 0), 1),
+      fy: Math.min(Math.max((y - picture.top) / picture.height, 0), 1),
+      sx: x - box.left,
+      sy: y - box.top
+    }
+    current.current = { fit, scale: clamped }
+    setZoom(clamped <= fit * 1.001 ? null : clamped)
   }
-  const zoom = (at: Point | null) => {
-    target.current = at
-    setFull(!full)
+  const move = (step: number) => {
+    if (!many) return
+    setZoom(null)
+    onMove(step)
   }
-  const position = readable.indexOf(viewed.index)
-  const zoomLabel = full ? strings.fitImage : strings.fullSize
-  return html`<dialog
-    class="viewer"
-    ref=${dialog}
-    aria-label=${label}
-    onClose=${onClose}
-    onKeyDown=${(event: KeyboardEvent) => {
-      const box = stage.current!
-      // an image wider than the panel keeps the arrows to be scrolled
-      if (box.scrollWidth > box.clientWidth || event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === 'ArrowLeft') go(-1)
-      else if (event.key === 'ArrowRight') go(1)
-    }}
-  >
+
+  // on the window: a press on the bar leaves the focus on no element of the viewer
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const element = stageRef.current!
+      const arrow = ARROWS[event.key]
+      // a zoomed image that still fits leaves the arrows to the other images
+      const pans = arrow?.[0] ? element.scrollWidth > element.clientWidth : element.scrollHeight > element.clientHeight
+      if (arrow && pans) {
+        event.preventDefault()
+        element.scrollBy(arrow[0] * PAN_STEP, arrow[1] * PAN_STEP)
+      } else if (event.key === 'ArrowRight') move(1)
+      else if (event.key === 'ArrowLeft') move(-1)
+      else if (event.key === '+' || event.key === '=') zoomTo(current.current.scale * STEP)
+      else if (event.key === '-') zoomTo(current.current.scale / STEP)
+      else if (event.key === '0') zoomTo(0)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const onPointerDown = (event: PointerEvent) => {
+    const element = stageRef.current
+    drag.current = null
+    if (event.button !== 0 || !element || onScrollbar(event)) return
+    drag.current = {
+      x: event.clientX,
+      y: event.clientY,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+      onImage: event.target === imageRef.current,
+      moved: false
+    }
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    const element = stageRef.current
+    const start = drag.current
+    if (!element || !start || !event.buttons) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (!start.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+    // an image standing whole has nowhere to go, but the drag is still no press
+    if (!start.moved && zoomed) {
+      element.setPointerCapture(event.pointerId)
+      setDragging(true)
+    }
+    start.moved = true
+    element.scrollLeft = start.left - dx
+    element.scrollTop = start.top - dy
+  }
+  const onClick = (event: MouseEvent) => {
+    const press = drag.current
+    drag.current = null
+    if (!press || press.moved) return
+    if (!press.onImage) return dialog.current?.close()
+    if (zoomed) return zoomTo(0)
+    zoomTo(fit < 1 ? 1 : 2, { x: event.clientX, y: event.clientY })
+  }
+  const onWheel = (event: WheelEvent) => {
+    const pinch = event.ctrlKey || event.metaKey
+    if (!pinch && (event.timeStamp < trackpadUntil.current || fromTrackpad(event))) {
+      trackpadUntil.current = event.timeStamp + GESTURE_GAP_MS
+      return
+    }
+    event.preventDefault()
+    const delta = Math.min(Math.max(event.deltaY, -50), 50)
+    zoomTo(current.current.scale * Math.exp(-delta * 0.01), { x: event.clientX, y: event.clientY })
+  }
+
+  const percent = `${Math.round(scale * 100)}%`
+  // aria-disabled rather than disabled, which would drop the keyboard's focus at the last step
+  const button = (
+    icon: 'zoomIn' | 'zoomOut' | 'previous' | 'chevron' | 'cross',
+    name: string,
+    key: string,
+    press: () => void,
+    off = false
+  ) =>
+    html`<button
+      class="icon-button"
+      aria-label=${name}
+      title=${`${name} (${key})`}
+      aria-disabled=${off}
+      onClick=${() => off || press()}
+    >
+      <${Icon} name=${icon} />
+    </button>`
+  return html`<dialog class="viewer" ref=${dialog} aria-label=${label} onClose=${onClose}>
     <div
-      class=${`stage${larger ? (full ? ' full' : ' fit') : ''}`}
-      ref=${stage}
+      class=${`stage${zoomed ? ' zoomed' : ''}${dragging ? ' dragging' : ''}`}
+      ref=${stageRef}
       tabindex="0"
-      onPointerDown=${(event: PointerEvent) => {
-        drag.current = null
-        const box = stage.current!
-        // a press on the scrollbar scrolls; a finger already drags the image by itself
-        const onBar = event.offsetX > box.clientWidth || event.offsetY > box.clientHeight
-        if (event.pointerType !== 'mouse' || event.button !== 0 || (event.target === box && onBar)) return
-        drag.current = { x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop, moved: false }
-        box.setPointerCapture(event.pointerId)
-      }}
-      onPointerMove=${(event: PointerEvent) => {
-        const from = drag.current
-        if (!from || !event.buttons) return
-        const x = event.clientX - from.x
-        const y = event.clientY - from.y
-        if (Math.hypot(x, y) > 4) from.moved = true
-        if (!from.moved) return
-        stage.current!.scrollLeft = from.left - x
-        stage.current!.scrollTop = from.top - y
-      }}
-      onClick=${(event: MouseEvent) => {
-        if (drag.current?.moved) return
-        const box = picture.current!.getBoundingClientRect()
-        const at = { x: event.clientX - box.left, y: event.clientY - box.top }
-        // beside the image, a press closes it
-        if (at.x < 0 || at.y < 0 || at.x > box.width || at.y > box.height) return dialog.current?.close()
-        if (larger) zoom(pressedPoint(at, box, size, 'whole'))
-      }}
+      onPointerDown=${onPointerDown}
+      onPointerMove=${onPointerMove}
+      onPointerUp=${() => setDragging(false)}
+      onPointerCancel=${() => setDragging(false)}
+      onClick=${onClick}
+      onWheel=${onWheel}
     >
       <img
-        ref=${picture}
-        src=${src}
+        ref=${imageRef}
+        src=${image.src}
         alt=${label}
         draggable=${false}
-        style=${full ? `width:${size.width}px;height:${size.height}px` : ''}
+        style=${`width:${image.width * scale}px;height:${image.height * scale}px`}
       />
     </div>
     <div class="viewer-bar">
-      <span class="viewer-name truncate" title=${label}>${label}</span>
-      ${
-        readable.length > 1
-          ? html`<button
-                class="icon-button"
-                aria-label=${strings.previousImage}
-                title=${strings.previousImage}
-                aria-disabled=${position <= 0}
-                onClick=${() => go(-1)}
-              >
-                <${Icon} name="previous" />
-              </button>
-              <button
-                class="icon-button"
-                aria-label=${strings.nextImage}
-                title=${strings.nextImage}
-                aria-disabled=${position >= readable.length - 1}
-                onClick=${() => go(1)}
-              >
-                <${Icon} name="chevron" />
-              </button>`
-          : null
-      }
-      ${
-        larger
-          ? html`<button class="icon-button" aria-label=${zoomLabel} title=${zoomLabel} onClick=${() => zoom(null)}>
-              <${Icon} name=${full ? 'zoomOut' : 'zoomIn'} />
-            </button>`
-          : null
-      }
-      <button
-        class="icon-button"
-        aria-label=${strings.closeImage}
-        title=${`${strings.closeImage} (Esc)`}
-        onClick=${() => dialog.current?.close()}
+      <span class=${`viewer-name tabular${total > 1 ? '' : ' truncate'}`} title=${label}
+        >${total > 1 ? `${index + 1} / ${total}` : label}</span
       >
-        <${Icon} name="cross" />
+      ${button('zoomOut', strings.zoomOut, '-', () => zoomTo(scale / STEP), !zoomed)}
+      <button
+        class="zoom-level tabular"
+        aria-label=${strings.fitImage(percent)}
+        title=${`${strings.fitImage(percent)} (0)`}
+        aria-disabled=${!zoomed}
+        onClick=${() => zoomTo(0)}
+      >
+        ${percent}
       </button>
+      ${button('zoomIn', strings.zoomIn, '+', () => zoomTo(scale * STEP), scale >= MAX_SCALE)}
+      <span class="viewer-gap"></span>
+      ${many ? html`${button('previous', strings.previousImage, '←', () => move(-1))} ${button('chevron', strings.nextImage, '→', () => move(1))}` : null}
+      ${button('cross', strings.closeImage, 'Esc', () => dialog.current?.close())}
     </div>
   </dialog>`
 }

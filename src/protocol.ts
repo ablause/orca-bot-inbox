@@ -55,6 +55,9 @@ export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; un
 /** An image's size in pixels, as a browser draws it. */
 export type ImageSize = { width: number; height: number }
 
+/** An image as the panel receives it: a data URL, and the size of what it holds, smaller than the file's once shrunk. */
+export type SentImage = ImageSize & { src: string }
+
 export type ItemDetail = {
   /** The event of the question this was read with, null without one: replies answer that question only. */
   questionId: string | null
@@ -103,13 +106,13 @@ declare module 'orca' {
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
     /**
-     * One image of the question the panel shows, by its place in `ItemDetail.images`, as a data URL.
+     * One image of the question the panel shows, by its place in `ItemDetail.images`.
      * Null when it cannot be read, or when the bot has asked something else since. One per message,
      * for the same 1 MiB cap as the mascots.
      */
     'item.image': {
       input: { number: number; bot?: string; questionId: string | null; index: number }
-      output: { src: string | null }
+      output: { image: SentImage | null }
     }
     /** Shows the bot's workspace holding this chat, where the person answers. */
     'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
