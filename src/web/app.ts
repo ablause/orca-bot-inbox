@@ -336,7 +336,7 @@ function InlineText({ parts }: { parts: Inline[] }) {
   })
 }
 
-/** A bot's link: the stylesheet shows its address on hover and focus, and a press opens it as a pull request does. */
+/** A bot's link: its tooltip gives the full address, and a press opens it as a pull request does. */
 function WebLink({ href, children }: { href: string; children?: unknown }) {
   const open = (event: MouseEvent) => {
     event.preventDefault()
@@ -345,6 +345,7 @@ function WebLink({ href, children }: { href: string; children?: unknown }) {
   return html`<a
     class="web"
     href=${href}
+    title=${href}
     onClick=${open}
     onAuxClick=${(event: MouseEvent) => event.button === 1 && open(event)}
     >${children}</a
