@@ -187,7 +187,7 @@ const ARROWS: Record<string, [number, number]> = {
 /**
  * Browsers do not say which device scrolled. A trackpad scrolls in fine pixel steps, often sideways
  * too, and Chromium reports its legacy `wheelDeltaY` as exactly -3 times `deltaY`; a mouse wheel
- * moves in whole notches.
+ * moves in whole notches. On macOS a mouse wheel reads the same as a trackpad, so there it scrolls too.
  */
 function fromTrackpad(event: WheelEvent): boolean {
   if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return false
@@ -211,8 +211,9 @@ type Anchor = { fx: number; fy: number; sx: number; sy: number }
 
 /**
  * One image over the whole panel, as in the author's GitHub Pull Requests plugin. It opens whole; a
- * press toggles its actual size at the point pressed, a mouse wheel or a pinch zooms around the
- * pointer, and a drag, a trackpad scroll or the arrow keys pan the zoomed image.
+ * press toggles its actual size at the point pressed, a pinch or Cmd or Ctrl with the wheel zooms
+ * around the pointer, and a drag, a scroll or the arrow keys pan the zoomed image. Off macOS, a mouse
+ * wheel zooms on its own.
  */
 function Viewer({
   image,
