@@ -177,6 +177,19 @@ const en = {
     sending: 'Sending…',
     openChatOf: (bot: string) => `Open ${bot}'s chat`,
     openChat: 'Open chat',
+    image: (at: number, count: number) => (count > 1 ? `Image ${at} of ${count}` : 'Image'),
+    enlarge: (image: string) => `Enlarge: ${image}`,
+    imageInChat: 'Not readable here, see the chat',
+    imagesInChat: (hidden: number, count: number) =>
+      hidden === count
+        ? `${count} ${plural(count, 'image', 'images')}, visible only in the chat.`
+        : `${hidden} of ${count} images visible only in the chat.`,
+    moreImages: (count: number) => `Show ${count} more ${plural(count, 'image', 'images')}`,
+    previousImage: 'Previous image',
+    nextImage: 'Next image',
+    fullSize: 'Actual size',
+    fitImage: 'Fit to panel',
+    closeImage: 'Close the image',
     sentTo: (bot: string) => `Sent to ${bot}, who picks the item back up.`,
     loadingItem: 'Loading the item',
     unreadableContent: (reason: string) => `Could not read the item: ${reason}`,
@@ -376,6 +389,19 @@ const fr: Strings = {
     sending: 'Envoi…',
     openChatOf: (bot) => `Ouvrir le chat de ${bot}`,
     openChat: 'Ouvrir le chat',
+    image: (at, count) => (count > 1 ? `Image ${at} sur ${count}` : 'Image'),
+    enlarge: (image) => `Agrandir : ${image}`,
+    imageInChat: 'Illisible ici, à voir dans le chat',
+    imagesInChat: (hidden, count) =>
+      hidden === count
+        ? `${count} ${plural(count, 'image', 'images')}, à voir dans le chat.`
+        : `${hidden} ${plural(hidden, 'image', 'images')} sur ${count} à voir dans le chat.`,
+    moreImages: (count) => `Voir ${count} ${plural(count, 'autre image', 'autres images')}`,
+    previousImage: 'Image précédente',
+    nextImage: 'Image suivante',
+    fullSize: 'Taille réelle',
+    fitImage: 'Ajuster au panneau',
+    closeImage: "Fermer l'image",
     sentTo: (bot) => `Envoyée à ${bot}, qui reprend la carte.`,
     loadingItem: 'Lecture de la carte',
     unreadableContent: (reason) => `Contenu illisible : ${reason}`,
@@ -567,6 +593,19 @@ const ko: Strings = {
     sending: '전송 중…',
     openChatOf: (bot) => `${bot} 채팅 열기`,
     openChat: '채팅 열기',
+    image: (at, count) => (count > 1 ? `이미지 ${at}/${count}` : '이미지'),
+    enlarge: (image) => `확대: ${image}`,
+    imageInChat: '여기서 볼 수 없음, 채팅에서 확인',
+    imagesInChat: (hidden, count) =>
+      hidden === count
+        ? `이미지 ${count}개는 채팅에서만 볼 수 있습니다.`
+        : `이미지 ${count}개 중 ${hidden}개는 채팅에서만 볼 수 있습니다.`,
+    moreImages: (count) => `이미지 ${count}개 더 보기`,
+    previousImage: '이전 이미지',
+    nextImage: '다음 이미지',
+    fullSize: '실제 크기',
+    fitImage: '패널에 맞추기',
+    closeImage: '이미지 닫기',
     sentTo: (bot) => `${bot}에게 답변을 보냈습니다. 봇이 항목을 이어서 처리합니다.`,
     loadingItem: '항목 읽는 중',
     unreadableContent: (reason) => `항목을 읽지 못했습니다 · ${reason}`,

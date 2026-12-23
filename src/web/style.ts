@@ -125,6 +125,42 @@ li.expanded .item:hover { background: transparent; }
 .q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
 .q-n { color: var(--muted-fg); font-weight: 500; margin-right: 5px; }
+/* the images of the question: each keeps its place from the first draw, so nothing moves when it arrives */
+.images { display: flex; flex-direction: column; gap: 6px; }
+.pictures { display: grid; gap: 6px; }
+.pictures.one { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.pictures.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pictures.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.picture { position: relative; display: block; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: var(--muted); color: var(--muted-fg); font-size: 11px; line-height: 1.35; cursor: zoom-in; }
+.pictures.one .picture { min-width: 80px; max-width: 100%; min-height: 80px; }
+.pictures.two .picture { aspect-ratio: 4 / 3; }
+.pictures.many .picture { aspect-ratio: 1; }
+.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; animation: appear .15s; }
+.pictures.one .picture img { object-fit: contain; object-position: center; }
+/* the edge is drawn over the image, whose own background is often the panel's */
+.picture::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--input); border-radius: inherit; pointer-events: none; }
+.picture:hover::after { border-color: var(--ring); }
+.picture:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.picture[aria-busy="true"] { cursor: default; }
+.picture.unread { padding: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.picture.unread:disabled { cursor: default; }
+.picture.count { font-size: 12px; cursor: pointer; }
+.images-note { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin: 0; font-size: 11.5px; color: var(--muted-fg); }
+.viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--surface); color: var(--fg); outline: none; }
+.viewer[open] { display: flex; flex-direction: column; }
+/* the list behind keeps its place: neither the wheel nor the arrows reach it */
+html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
+/* drawn on top, reached after the image: Tab goes from it to its buttons */
+.viewer-bar { order: -1; flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); }
+.viewer-name { flex: 1; font-size: 12px; color: var(--muted-fg); }
+.viewer .icon-button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.stage { flex: 1; min-height: 0; display: flex; overflow: auto; overscroll-behavior: contain; }
+.stage:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.stage img { flex: none; margin: auto; display: block; outline: 1px solid var(--input); outline-offset: -1px; }
+.stage.fit { cursor: zoom-in; }
+.stage.fit img { max-width: 100%; max-height: 100%; }
+.stage.full { cursor: zoom-out; }
+.stage.full:active { cursor: grabbing; }
 /* the replies sit in one tinted card under the question, as Orca draws an open question: the suggested row first, on the item's own surface */
 .replies { display: flex; flex-direction: column; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .replies li { display: block; padding: 0; font-size: 13px; }
@@ -260,7 +296,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
 .announce:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } .skeleton.small { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .picture img { animation: none; } .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } .skeleton.small { animation: none; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .go-tag { font-weight: 500; opacity: .65; font-size: 10.5px; }
 .lnk { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }

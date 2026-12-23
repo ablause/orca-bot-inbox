@@ -52,6 +52,9 @@ export type Deadline = {
 /** One item to unfold, optionally with its description or history folds open. */
 export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
 
+/** An image's size in pixels, as a browser draws it. */
+export type ImageSize = { width: number; height: number }
+
 export type ItemDetail = {
   /** The event of the question this was read with, null without one: replies answer that question only. */
   questionId: string | null
@@ -59,6 +62,11 @@ export type ItemDetail = {
   decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
   /** Questions past the fifth, left to the chat. */
   moreDecisions: number
+  /**
+   * The images attached to the question, in order. The size is null for one the panel cannot show
+   * (too large, neither PNG nor JPEG, gone, or on a paired server): it is seen in the chat.
+   */
+  images: { name: string; size: ImageSize | null }[]
   /** The text that explains the ask: the question's own prose, else the bot's latest comment. Markdown. */
   explanation: string | null
   /** The item's description, Markdown as the bot wrote it. */
@@ -94,6 +102,15 @@ declare module 'orca' {
     'bot.avatar': { input: { bot: string }; output: { src: string | null } }
     /** One item's full content, as `orca bot item show` gives it. */
     'item.show': { input: { number: number; bot?: string }; output: ItemDetail }
+    /**
+     * One image of the question the panel shows, by its place in `ItemDetail.images`, as a data URL.
+     * Null when it cannot be read, or when the bot has asked something else since. One per message,
+     * for the same 1 MiB cap as the mascots.
+     */
+    'item.image': {
+      input: { number: number; bot?: string; questionId: string | null; index: number }
+      output: { src: string | null }
+    }
     /** Shows the bot's workspace holding this chat, where the person answers. */
     'chat.open': { input: { chatId: string; bot?: string }; output: { opened: boolean; reason?: string } }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */

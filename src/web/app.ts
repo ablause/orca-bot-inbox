@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { Icon } from './icon'
+import { isViewingImage, QuestionImages } from './images'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
 import { holdInPlace, Reveal, REVEAL_MS, useTitleUnfold } from './reveal'
 import {
@@ -540,6 +541,7 @@ function Detail({
   answers,
   onAnswer,
   onUndo,
+  onOpenChat,
   folds = []
 }: {
   item: BotItem
@@ -550,6 +552,7 @@ function Detail({
   answers: Answer[] | undefined
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
+  onOpenChat: () => void
   folds?: FocusRequest['open']
 }) {
   const strings = t().panel
@@ -668,7 +671,7 @@ function Detail({
     const onKey = (event: KeyboardEvent) => {
       const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
       const target = event.target as HTMLElement
-      if (at === null || event.defaultPrevented || event.repeat) return
+      if (at === null || event.defaultPrevented || event.repeat || isViewingImage()) return
       if (rootRef.current?.closest('[inert]')) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
@@ -725,12 +728,24 @@ function Detail({
   const longDescription = (detail.description?.length ?? 0) > LONG_DESCRIPTION
   // with an explanation above, the description folds even when short: the same facts are not shown twice
   const showDescription = descriptionOpen ?? (!longDescription && !detail.explanation)
+  // a lone question reads as in Orca: the ask, its images, the replies. Several share the images, which
+  // then stand above them all, so answering one never moves them.
+  const images = html`<${QuestionImages}
+    key=${`${item.bot}:${item.number}:${detail.questionId}`}
+    images=${detail.images}
+    bot=${item.bot}
+    number=${item.number}
+    questionId=${detail.questionId}
+    onOpenChat=${item.chatId ? onOpenChat : null}
+  />`
+  const lone = detail.decisions.length === 1
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
+      ${lone ? null : images}
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -763,6 +778,7 @@ function Detail({
               const replies = shownReplies(decision.replies)
               return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
                 <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                ${lone ? images : null}
                 ${
                   replies.length
                     ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
@@ -1120,6 +1136,7 @@ function Row({
         answers=${answers}
         onAnswer=${onAnswer}
         onUndo=${onUndo}
+        onOpenChat=${onOpenChat}
         folds=${folds?.open ?? []}
       />
     <//>
@@ -1517,6 +1534,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
+      if (isViewingImage()) return
       if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, select, [role="menu"]'))
         return
       const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]

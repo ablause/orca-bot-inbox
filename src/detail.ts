@@ -15,10 +15,16 @@ type RawEvent = {
   data?: Record<string, unknown> | null
 }
 type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[] }
-type RawShow = {
+export type RawShow = {
   item?: {
     description?: unknown
-    question?: { eventId?: unknown; text?: unknown; gist?: unknown; decisions?: RawDecision[] } | null
+    question?: {
+      eventId?: unknown
+      text?: unknown
+      gist?: unknown
+      decisions?: RawDecision[]
+      images?: unknown
+    } | null
   }
   events?: RawEvent[]
 }
@@ -76,6 +82,15 @@ function eventText(event: RawEvent): string | null {
     default:
       return null
   }
+}
+
+/** The images attached to the question the bot asks now. Their paths stay in the worker. */
+export function questionImages(raw: RawShow): { name: string; path: string }[] {
+  const images = raw.item?.question?.images
+  return (Array.isArray(images) ? images : []).map((image: { name?: unknown; path?: unknown } | null) => ({
+    name: str(image?.name) ?? '',
+    path: str(image?.path) ?? ''
+  }))
 }
 
 const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
@@ -141,6 +156,7 @@ export function toItemDetail(raw: RawShow): ItemDetail {
     questionId: str(asked?.eventId),
     decisions: loneQuestion ? [{ question: loneQuestion, replies: [] }] : decisions.slice(0, MAX_DECISIONS),
     moreDecisions: Math.max(0, decisions.length - MAX_DECISIONS),
+    images: questionImages(raw).map(({ name }) => ({ name, size: null })),
     explanation,
     description: str(item.description),
     history: history.slice(0, MAX_HISTORY)

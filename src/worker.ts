@@ -3,12 +3,13 @@
 // and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
-import { toItemDetail } from './detail.ts'
+import { questionImages, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
+import { readPicture, type Picture } from './server/images.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
@@ -179,8 +180,47 @@ export function environmentOf(
   return bot ? (servers[bot] ?? null) : null
 }
 
-export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await cli(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
+type ReadPicture = (path: string) => Promise<Picture | null>
+
+export async function showItem(
+  runner: Runner,
+  number: number,
+  environment: Environment = null,
+  read: ReadPicture = readPicture
+): Promise<ItemDetail> {
+  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
+  const detail = toItemDetail(raw)
+  // a paired server's paths name files of that computer: nothing is read here
+  if (environment) return detail
+  // the sizes come with the content, so the panel keeps each image's place before it arrives
+  const images = await Promise.all(
+    questionImages(raw).map(async ({ name, path }) => {
+      const picture = await read(path)
+      return { name, size: picture && { width: picture.width, height: picture.height } }
+    })
+  )
+  return { ...detail, images }
+}
+
+/**
+ * One image of the item's question as a data URL, or null. The panel names it by its place, never by
+ * a path, and says which question it shows: the item is read again, and another question's image is
+ * never passed for the one asked.
+ */
+export async function imageOf(
+  runner: Runner,
+  number: number,
+  questionId: string | null,
+  index: number,
+  environment: Environment = null,
+  read: ReadPicture = readPicture
+): Promise<string | null> {
+  if (environment) return null
+  const raw = await cli<RawShow>(runner, ['bot', 'item', 'show', String(number)])
+  const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
+  const image = asked.find((_, place) => place === index)
+  const picture = image ? await read(image.path) : null
+  return picture && `data:${picture.type};base64,${picture.data.toString('base64')}`
 }
 
 /** One question of the item and the reply the person chose or wrote for it. */
@@ -536,6 +576,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
   orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
+  orca.panels.handle('item.image', async ({ number, bot, questionId, index }) => ({
+    src: await imageOf(orcaCli, number, questionId, index, await where({ bot, number }))
+  }))
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(
       orcaCli,

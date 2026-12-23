@@ -4,10 +4,13 @@ import { DAY, NOW, inLanguage, item } from '../test-fixtures'
 import {
   buildView,
   DEFAULT_OPEN,
+  fittedSize,
   moreLabel,
   NEEDS_YOU_CAP,
+  pressedPoint,
   prSummary,
   ROW_CAP,
+  shownImages,
   snoozeChoices,
   type ShownBoard
 } from './view'
@@ -232,4 +235,33 @@ test('the English header counts with plurals, and the folds and snoozes read in 
       ]
     )
   })
+})
+
+const sized = { name: 'a.png', size: { width: 1200, height: 900 } }
+const chatOnly = { name: 'b.svg', size: null }
+
+test('a question shows its images, folds past six, and counts those left to the chat', () => {
+  const places = (images: Parameters<typeof shownImages>[0], all = false) => {
+    const { shown, more, hidden } = shownImages(images, all)
+    return [shown.map((image) => image.index), more, hidden]
+  }
+  assert.deepEqual(places([]), [[], 0, 0])
+  assert.deepEqual(places([chatOnly, sized, chatOnly]), [[1], 0, 2])
+  assert.deepEqual(places(Array(6).fill(sized)), [[0, 1, 2, 3, 4, 5], 0, 0])
+  assert.deepEqual(places(Array(8).fill(sized)), [[0, 1, 2, 3, 4], 3, 0])
+  assert.deepEqual(places(Array(8).fill(sized), true), [[0, 1, 2, 3, 4, 5, 6, 7], 0, 0])
+})
+
+test('a lone image keeps its own size, or its proportions under the height limit', () => {
+  assert.deepEqual(fittedSize({ width: 200, height: 100 }), { width: 200, height: 100 })
+  assert.deepEqual(fittedSize({ width: 1090, height: 2180 }), { width: 109, height: 218 })
+})
+
+test('a press on an image names the pixel under it, whole or cut', () => {
+  const size = { width: 1200, height: 600 }
+  assert.deepEqual(pressedPoint({ x: 150, y: 75 }, { width: 300, height: 150 }, size, 'whole'), { x: 600, y: 300 })
+  // centred in a taller box, with 50 pixels above it
+  assert.deepEqual(pressedPoint({ x: 150, y: 125 }, { width: 300, height: 250 }, size, 'whole'), { x: 600, y: 300 })
+  // a square tile shows the image's left half
+  assert.deepEqual(pressedPoint({ x: 100, y: 100 }, { width: 100, height: 100 }, size, 'start'), { x: 600, y: 600 })
 })

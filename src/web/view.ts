@@ -3,7 +3,7 @@ import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenL
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, ItemStatus, LinkedPr } from '../protocol'
+import type { Board, BotItem, ImageSize, ItemDetail, ItemStatus, LinkedPr } from '../protocol'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
 export const ROW_CAP = 6
@@ -197,4 +197,49 @@ export function snoozeChoices(now: number): { label: string; until: number; name
   return choices
     .filter((choice, index) => choices.findIndex((other) => other.until === choice.until) === index)
     .map((choice) => ({ ...choice, name: strings.name(choice.until), when: strings.when(choice.until) }))
+}
+
+export type Point = { x: number; y: number }
+
+/** The images a question shows before the rest fold behind a count, as in Orca. */
+const IMAGES_SHOWN = 5
+/** The tallest a lone image stands in a card, Orca's own limit. */
+const IMAGE_HEIGHT = 218
+
+/**
+ * Which of a question's images the card draws, each with its place in the question, how many more
+ * wait behind "+N", and how many can only be seen in the chat.
+ */
+export function shownImages(
+  images: ItemDetail['images'],
+  all: boolean
+): { shown: { index: number; size: ImageSize }[]; more: number; hidden: number } {
+  const readable = images.flatMap(({ size }, index) => (size ? [{ index, size }] : []))
+  // a count standing for a single image would take the place of that image
+  const shown = all || readable.length <= IMAGES_SHOWN + 1 ? readable : readable.slice(0, IMAGES_SHOWN)
+  return { shown, more: readable.length - shown.length, hidden: images.length - readable.length }
+}
+
+/** The size a lone image is drawn at in a wide card: its own, or less to stay under the limit. */
+export function fittedSize(size: ImageSize): ImageSize {
+  const scale = Math.min(1, IMAGE_HEIGHT / size.height)
+  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) }
+}
+
+/**
+ * The image's own pixel under a point of the box it is drawn in: `whole` when the box shows all of
+ * it, centred, `start` when it fills the box from its top left corner and the rest is cut.
+ */
+export function pressedPoint(at: Point, box: ImageSize, size: ImageSize, drawn: 'whole' | 'start'): Point {
+  const across = box.width / size.width
+  const down = box.height / size.height
+  if (drawn === 'start') {
+    const scale = Math.max(across, down)
+    return { x: at.x / scale, y: at.y / scale }
+  }
+  const scale = Math.min(across, down)
+  return {
+    x: (at.x - (box.width - size.width * scale) / 2) / scale,
+    y: (at.y - (box.height - size.height * scale) / 2) / scale
+  }
 }
