@@ -1,11 +1,12 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
-import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
+import { holdInPlace, Reveal, REVEAL_MS, useTitleUnfold } from './reveal'
 import {
   askOf,
   buildView,
@@ -427,7 +428,7 @@ function Fold({
       <span class="fold-label">${label}</span>
       ${note ? html`<span class="muted tabular">${note}</span>` : null}
     </button>
-    ${open ? html`<div class="fold-body">${children}</div>` : null}
+    <${Reveal} open=${open}><div class="fold-body">${children}</div><//>
   </section>`
 }
 
@@ -583,7 +584,7 @@ function Snooze({
   </span>`
 }
 
-/** The detail's first line after the bot's name: what the bot does with the card now. */
+/** After the bot's name on an unfolded row: what the bot does with the card now. */
 function waitLine(item: BotItem): string {
   const line = t().panel.waitLine
   if (item.status === 'needs_you') return line.needsYou
@@ -596,7 +597,6 @@ const dayLabel = (at: number) => t().dayLabel(at)
 
 function Detail({
   item,
-  room,
   state,
   openNote,
   quick,
@@ -606,8 +606,6 @@ function Detail({
   folds = []
 }: {
   item: BotItem
-  /** The group whose room the item was raised in, by name. */
-  room: string | null
   state: DetailState | undefined
   openNote: string | null
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
@@ -622,10 +620,15 @@ function Detail({
   // "Read more" only when three lines really cut the text, measured once it is drawn
   const clampRef = useRef<HTMLDivElement | null>(null)
   const [clipped, setClipped] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = clampRef.current
-    if (element && !explained) setClipped(element.scrollHeight > element.clientHeight + 1)
-  })
+    if (!element || explained) return
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [explained, state])
   const [descriptionOpen, setDescriptionOpen] = useState<boolean | null>(folds.includes('detail') ? true : null)
   const [historyOpen, setHistoryOpen] = useState(folds.includes('history'))
   const [historyAll, setHistoryAll] = useState(false)
@@ -727,6 +730,7 @@ function Detail({
       const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
       const target = event.target as HTMLElement
       if (at === null || event.defaultPrevented || event.repeat) return
+      if (rootRef.current?.closest('[inert]')) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
@@ -788,10 +792,6 @@ function Detail({
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
-      <p class="who">
-        <span class=${`dot ${item.status}`}></span
-        ><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item)}
-      </p>
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -905,9 +905,11 @@ function Detail({
       detail.explanation
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
             ${/* Tab reaching a link past the cut scrolls the text: unfold it rather than hide its start */ null}
-            <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
-              <${Markdown} source=${detail.explanation} />
-            </div>
+            <${Reveal} open=${true}>
+              <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
+                <${Markdown} source=${detail.explanation} />
+              </div>
+            <//>
             ${
               explained || clipped
                 ? html`<button class="link" aria-expanded=${explained} onClick=${() => setExplained(!explained)}>
@@ -963,6 +965,17 @@ function Detail({
   </div>`
 }
 
+/** Bots of paired servers number their items on their own: only the bot and the number name one. */
+const itemKey = (item: BotItem): string => `${item.bot}:${item.number}`
+
+/** Content read for an earlier question is not shown: its replies would answer the one the bot asks now. */
+const currentDetail = (item: BotItem, state: DetailState | undefined): DetailState | undefined =>
+  state?.status === 'ready' && state.detail.questionId !== item.questionId ? undefined : state
+
+/** What the replies picked in a card belong to: other questions start over with none picked. */
+const asksKey = (state: DetailState | undefined): string =>
+  state?.status === 'ready' ? JSON.stringify(state.detail.decisions) : ''
+
 function Row({
   item,
   room,
@@ -1014,10 +1027,12 @@ function Row({
   const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
   const leadSummary = lead ? prSummary(lead) : null
   const strings = t().panel
-  const by = showBot ? (room ? strings.inGroup(item.bot, room) : item.bot) : room
+  const bot = room ? strings.inGroup(item.bot, room) : item.bot
+  const by = showBot || !ask ? bot : room
+  const { title, shown } = useTitleUnfold(expanded)
   return html`<li
     id=${`item-${item.number}`}
-    class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
+    class=${[expanded ? 'expanded' : triage ? 'triage' : '', shown && !expanded ? 'folding' : '', selected ? 'selected' : ''].filter(Boolean).join(' ')}
   >
     <button
       class="item"
@@ -1026,26 +1041,31 @@ function Row({
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
-      <${Avatar} name=${item.bot} src=${avatar} size=${28} />
-      <span class="text">
-        <span class=${`title ${expanded ? '' : 'clamp1'}`}
-          >${fresh ? html`<span class="fresh" title=${strings.newSince}><span class="visually-hidden">${strings.newPrefix}</span></span>` : null}<span
-            class="number tabular"
-            >${item.number}</span
-          >${item.title}</span
-        >
-        ${
-          !expanded && (by || ask)
-            ? html`<span class="ask clamp1"
-                >${by ? html`<span class="by">${by}</span>` : null}${by && ask ? ' · ' : ''}${ask ?? ''}</span
-              >`
-            : null
-        }
+      <span class="tile">
+        <${Avatar} name=${item.bot} src=${avatar} size=${28} />
+        <span class=${`fresh${fresh ? '' : ' read'}`} title=${fresh ? strings.newSince : undefined}></span>
       </span>
-      <span class="side">
-        <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
+      <span class=${`title${shown ? '' : ' clamp1'}`} ref=${title}
+        >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}<span class="number tabular"
+          >${item.number}</span
+        >${item.title}</span
+      >
+      <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
+      <span class="sub">
+        ${
+          expanded
+            ? html`<span class="ask clamp1" key="stands"
+                ><span class="by">${bot}</span
+                ><span class="swap"> ${waitLine(item)} · ${whenLabel(item.createdAt, now)}</span></span
+              >`
+            : html`<span class="ask clamp1" key="asks"
+                >${by ? html`<span class="by">${by}</span>` : null}<span class="swap"
+                  >${by && ask ? ' · ' : ''}${ask ?? ''}</span
+                ></span
+              >`
+        }
         ${(() => {
-          // one chip under the age, so a row is never taller than its two lines of text: the one that
+          // one chip closing the second line, so the title keeps its width folded or not: the one that
           // most needs a look wins, and both stay in its tooltip and in the unfolded card
           const prChip =
             lead && leadSummary && !expanded
@@ -1147,22 +1167,19 @@ function Row({
           </div>`
         : null
     }
-    ${
-      expanded
-        ? html`<${Detail}
-            key=${folds?.seq ?? 0}
-            item=${item}
-            room=${room}
-            state=${detail}
-            openNote=${openNote}
-            quick=${quick}
-            answers=${answers}
-            onAnswer=${onAnswer}
-            onUndo=${onUndo}
-            folds=${folds?.open ?? []}
-          />`
-        : null
-    }
+    <${Reveal} open=${expanded}>
+      <${Detail}
+        key=${`${folds?.seq ?? 0}:${asksKey(detail)}`}
+        item=${item}
+        state=${detail}
+        openNote=${openNote}
+        quick=${quick}
+        answers=${answers}
+        onAnswer=${onAnswer}
+        onUndo=${onUndo}
+        folds=${folds?.open ?? []}
+      />
+    <//>
   </li>`
 }
 
@@ -1177,8 +1194,8 @@ type RowActions = {
   onQuick: (item: BotItem, answers?: Answer[]) => void
   onUndo: (item: BotItem) => void
   selected: number | null
-  expanded: number | null
-  details: Record<number, DetailState>
+  expanded: string | null
+  details: Record<string, DetailState>
   openNote: { number: number; text: string } | null
   foldsOpen: { number: number; open: FocusRequest['open']; seq: number } | null
   onToggle: (item: BotItem) => void
@@ -1220,8 +1237,8 @@ function Group({
                     avatar=${board.avatars[item.bot] ?? null}
                     now=${board.loadedAt}
                     showBot=${showBot}
-                    expanded=${actions.expanded === item.number}
-                    detail=${actions.details[item.number]}
+                    expanded=${actions.expanded === itemKey(item)}
+                    detail=${currentDetail(item, actions.details[itemKey(item)])}
                     openNote=${actions.openNote?.number === item.number ? actions.openNote.text : null}
                     folds=${actions.foldsOpen?.number === item.number ? actions.foldsOpen : null}
                     snoozedHere=${board.snoozedHere.includes(item.number)}
@@ -1259,8 +1276,8 @@ export function App() {
   const [scope, setScope] = useState<Scope>(EVERY_BOT)
   const [open, setOpen] = useState<GroupKey[]>(DEFAULT_OPEN)
   const [uncapped, setUncapped] = useState<GroupKey[]>([])
-  const [expanded, setExpanded] = useState<number | null>(null)
-  const [details, setDetails] = useState<Record<number, DetailState>>({})
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [details, setDetails] = useState<Record<string, DetailState>>({})
   const [openNote, setOpenNote] = useState<{ number: number; text: string } | null>(null)
 
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -1271,7 +1288,6 @@ export function App() {
     let retrying = false
     try {
       setBoard(await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 }))
-      setDetails({})
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -1347,7 +1363,7 @@ export function App() {
     setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
     // an unfolded card says it itself; a folded row has only this line to say so
-    if (expanded !== item.number) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
+    if (expanded !== itemKey(item)) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
     timers.current[key] = setTimeout(() => void deliver(item, key, given), UNDO_MS)
   }
   function undoQuick(item: BotItem): void {
@@ -1355,13 +1371,13 @@ export function App() {
     clearTimeout(timers.current[key])
     delete timers.current[key]
     setAnnounce(null)
-    setQuick((all) => {
-      const next = { ...all }
-      delete next[key]
-      return next
-    })
+    const without = <Value>(all: Record<string, Value>) =>
+      Object.fromEntries(Object.entries(all).filter(([other]) => other !== key))
+    setQuick(without)
+    // taken back, it must not stand as given when the card is opened again
+    setQuickAnswers(without)
     // an unfolded card puts the keyboard back on the question itself
-    if (expanded !== item.number)
+    if (expanded !== itemKey(item))
       document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
   }
   async function deliver(item: BotItem, key: string, answers: Answer[]): Promise<void> {
@@ -1383,7 +1399,7 @@ export function App() {
       }))
       if (answer.sent) {
         // an unfolded card says it is sent itself
-        if (latest.current.expanded !== item.number)
+        if (latest.current.expanded !== itemKey(item))
           say(
             t().panel.quickSent(
               answers.map((answer) => answer.reply).join(', '),
@@ -1399,20 +1415,52 @@ export function App() {
     }
   }
 
-  async function toggleItem(item: BotItem): Promise<void> {
-    if (expanded === item.number) return setExpanded(null)
+  async function toggleItem(item: BotItem, hold = true): Promise<void> {
+    if (expanded === itemKey(item)) return setExpanded(null)
+    const row = expanded === null || !hold ? null : document.getElementById(`item-${item.number}`)
+    if (row) holdInPlace(row)
     markSeen(item)
-    setExpanded(item.number)
+    setExpanded(itemKey(item))
     setOpenNote(null)
-    if (details[item.number]?.status === 'ready') return
-    setDetails((all) => ({ ...all, [item.number]: { status: 'loading' } }))
+    await loadDetail(item, true)
+  }
+
+  // reads of one item can overlap: one that answers after a later read did is dropped
+  const reads = useRef<Record<string, { started: number; shown: number }>>({})
+  /** Reads an item's content; what was read for the same question stays on screen until the new one is there. */
+  async function loadDetail(item: BotItem, retry = false): Promise<void> {
+    const key = itemKey(item)
+    const order = (reads.current[key] ??= { started: 0, shown: 0 })
+    const read = ++order.started
+    setDetails((all) => {
+      const known = currentDetail(item, all[key])
+      const keep = known && (known.status !== 'failed' || !retry)
+      return keep ? all : { ...all, [key]: { status: 'loading' } }
+    })
     try {
       const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
-      setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail } }))
+      if (read < order.shown) return
+      order.shown = read
+      setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
+      if (detail.questionId !== item.questionId) adoptQuestion(item, detail)
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
-      setDetails((all) => ({ ...all, [item.number]: { status: 'failed', reason } }))
+      setDetails((all) => (all[key]?.status === 'ready' ? all : { ...all, [key]: { status: 'failed', reason } }))
     }
+  }
+
+  /** The content is read live, the board now and then: a question the bot changed since is taken from the content. */
+  function adoptQuestion(item: BotItem, detail: ItemDetail): void {
+    const question = detail.decisions.map((decision) => decision.question).join(' · ') || null
+    const asked = { question, questionId: detail.questionId, quickReply: null, answeredAt: null }
+    setBoard(
+      (shown) =>
+        shown && {
+          ...shown,
+          items: shown.items.map((other) => (itemKey(other) === itemKey(item) ? { ...other, ...asked } : other))
+        }
+    )
+    markSeen({ ...item, ...asked })
   }
 
   async function openChat(item: BotItem): Promise<void> {
@@ -1439,8 +1487,10 @@ export function App() {
   // an answered card moves to Waiting: its group opens so the card stays in sight, still unfolded
   useEffect(() => {
     if (expanded === null || !board) return
-    const item = board.items.find((candidate) => candidate.number === expanded)
-    if (!item || isSnoozed(item, board.loadedAt)) return
+    const item = board.items.find((candidate) => itemKey(candidate) === expanded)
+    if (!item) return
+    void loadDetail(item)
+    if (isSnoozed(item, board.loadedAt)) return
     setOpen((list) => (list.includes(item.status) ? list : [...list, item.status]))
   }, [board])
 
@@ -1477,8 +1527,9 @@ export function App() {
       )
       return
     }
-    if (expanded !== item.number) void toggleItem(item)
-    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), 100)
+    // brought to the top below, so it must not be held where it is
+    if (expanded !== itemKey(item)) void toggleItem(item, false)
+    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), REVEAL_MS)
   }, [focus, board])
 
   useEffect(() => {
@@ -1544,10 +1595,10 @@ export function App() {
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
       else if (!item) return
-      else if (key === 'Enter' && !event.repeat && picked === item.number && open !== item.number && item.quickReply)
+      else if (key === 'Enter' && !event.repeat && picked === item.number && open !== itemKey(item) && item.quickReply)
         quickAnswer(item)
-      else if (key === 'ArrowRight' && open !== item.number) void toggleItem(item)
-      else if ((key === 'ArrowLeft' || key === 'Escape') && open === item.number) void toggleItem(item)
+      else if (key === 'ArrowRight' && open !== itemKey(item)) void toggleItem(item)
+      else if ((key === 'ArrowLeft' || key === 'Escape') && open === itemKey(item)) void toggleItem(item)
       else if (key === 'r' && item.status === 'needs_you') void snooze(item, snoozeChoices(Date.now())[0]!.until)
       else if (key === 'c' && item.chatId) void openChat(item)
       else return
