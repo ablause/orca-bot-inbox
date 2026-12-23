@@ -209,6 +209,14 @@ export async function showItem(
   return { ...detail, images }
 }
 
+let lastRead: Promise<unknown> = Promise.resolve()
+/** One image at a time: a large one takes hundreds of megabytes to make smaller. */
+function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  const turn = lastRead.then(read)
+  lastRead = turn.catch(() => undefined)
+  return turn
+}
+
 /**
  * One image of the item's question, or null. The panel names it by its place, never by
  * a path, and says which question it shows: the item is read again, and another question's image is
@@ -226,7 +234,7 @@ export async function imageOf(
   const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', itemId(number)], null))
   const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
   const image = asked.find((_, place) => place === index)
-  const picture = image ? await read(image.path) : null
+  const picture = image ? await inTurn(() => read(image.path)) : null
   if (!picture) return null
   const { type, data, width, height } = picture
   return { src: `data:${type};base64,${data.toString('base64')}`, width, height }

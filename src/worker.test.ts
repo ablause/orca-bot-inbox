@@ -582,6 +582,25 @@ test('an image is asked for by its place in the question shown, and no other que
   assert.equal(paths.length, 1)
 })
 
+test('images asked for together are read one at a time, and one that fails holds none of the others', async () => {
+  const { imageOf } = await import('./worker')
+  const runner = illustrated(['/a/un.png', '/a/deux.png', '/a/trois.png'].map((path) => ({ path, name: 'x' })))
+  let reading = 0
+  const read = async (path: string) => {
+    assert.equal(++reading, 1)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    reading--
+    if (path === '/a/un.png') throw new Error('unreadable')
+    return { type: 'image/png' as const, data: Buffer.from(path), width: 1, height: 1 }
+  }
+  const [first, ...others] = await Promise.allSettled([0, 1, 2].map((at) => imageOf(runner, 12, 'e1', at, null, read)))
+  assert.equal(first!.status === 'rejected' && first!.reason.message, 'unreadable')
+  assert.deepEqual(
+    others.map((other) => other.status === 'fulfilled' && other.value?.src),
+    ['/a/deux.png', '/a/trois.png'].map((path) => `data:image/png;base64,${Buffer.from(path).toString('base64')}`)
+  )
+})
+
 test('the largest image and the fullest item each fit in one panel message', async () => {
   const { imageOf, showItem } = await import('./worker')
   const { MAX_IMAGE_BYTES } = await import('./server/images')
