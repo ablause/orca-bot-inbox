@@ -116,4 +116,5 @@ test('prose helpers', () => {
     'Pourquoi.\n\nOn y va ?'
   )
   assert.equal(plainText('[a](b) **c** `d`'), 'a c d')
+  assert.equal(plainText('[[ENG-12] Fix](https://x.dev/1) [A](https://x.dev/A_(b))'), '[ENG-12] Fix A')
 })
