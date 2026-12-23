@@ -410,41 +410,17 @@ test("a paired server's bots are read on that server, this computer's bots here"
   const board = await loadBoard(runner, async () => [])
   assert.deepEqual(board.failures, [])
   assert.deepEqual(
-    board.items.map((row) => [row.bot, row.number]),
+    board.items.map((row) => [row.bot, row.number, row.server]),
     [
-      ['Local', 3],
-      ['Reviewer', 76]
+      ['Local', 3, null],
+      ['Reviewer', 76, 'build-mac']
     ]
   )
-  assert.deepEqual(board.servers, { Reviewer: 'build-mac' })
   const list = calls.find((args) => args.includes('Reviewer'))!
   assert.deepEqual(list.slice(-3), ['--environment', 'build-mac', '--json'])
   // said outright, so an inherited ORCA_ENVIRONMENT sends none of this computer's reads elsewhere
   assert.deepEqual(calls.find((args) => args.includes('Local'))!.slice(-3), ['--environment', 'local', '--json'])
   assert.deepEqual(calls[0], ['bot', 'list', '--environment', 'local', '--json'])
-})
-
-test('an item, a chat or a bot of the last read names the server to ask', async () => {
-  const { environmentOf } = await import('./worker')
-  const board = {
-    loadedAt: NOW,
-    failures: [],
-    snoozedHere: [],
-    groups: [],
-    servers: { Reviewer: 'build-mac' },
-    items: [
-      item({ number: 76, bot: 'Reviewer', chatId: 'chat-mac' }),
-      item({ number: 3, bot: 'Local', chatId: 'chat-here' })
-    ]
-  }
-  assert.equal(environmentOf(board, { number: 76 }), 'build-mac')
-  assert.equal(environmentOf(board, { number: 3 }), null)
-  assert.equal(environmentOf(board, { chatId: 'chat-mac' }), 'build-mac')
-  assert.equal(environmentOf(board, { chatId: 'chat-here' }), null)
-  // the panel's bot name wins over a number two servers could share
-  assert.equal(environmentOf(board, { bot: 'Reviewer', number: 3 }), 'build-mac')
-  assert.equal(environmentOf(board, { number: 999 }), null)
-  assert.equal(environmentOf(null, { number: 76 }), null)
 })
 
 test("an item of a paired server's bot is shown and answered on that server", async () => {

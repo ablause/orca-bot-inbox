@@ -239,6 +239,7 @@ export function toBotItem(bot: string, raw: RawItem, now = Date.now()): BotItem 
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : now
   return {
     bot,
+    server: null,
     number: raw.number,
     status: status as ItemStatus,
     title,

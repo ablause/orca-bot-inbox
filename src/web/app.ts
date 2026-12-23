@@ -731,9 +731,10 @@ function Detail({
   // a lone question reads as in Orca: the ask, its images, the replies. Several share the images, which
   // then stand above them all, so answering one never moves them.
   const images = html`<${QuestionImages}
-    key=${`${item.bot}:${item.number}:${detail.questionId}`}
+    key=${`${itemKey(item)}:${detail.questionId}`}
     images=${detail.images}
     bot=${item.bot}
+    server=${item.server}
     number=${item.number}
     questionId=${detail.questionId}
     onOpenChat=${item.chatId ? onOpenChat : null}
@@ -925,8 +926,10 @@ function Detail({
   </div>`
 }
 
-/** Bots of paired servers number their items on their own: only the bot and the number name one. */
-const itemKey = (item: BotItem): string => `${item.bot}:${item.number}`
+/** Bots of paired servers number their items on their own: only the server, the bot and the number name one. */
+const itemKey = (item: BotItem): string => `${item.server ?? ''}:${item.bot}:${item.number}`
+const rowOf = (item: BotItem) =>
+  document.querySelector<HTMLButtonElement>(`button.item[data-item="${CSS.escape(itemKey(item))}"]`)
 
 /** Content read for an earlier question is not shown: its replies would answer the one the bot asks now. */
 const currentDetail = (item: BotItem, state: DetailState | undefined): DetailState | undefined =>
@@ -996,7 +999,7 @@ function Row({
   >
     <button
       class="item"
-      data-number=${item.number}
+      data-item=${itemKey(item)}
       aria-expanded=${expanded}
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
@@ -1166,7 +1169,7 @@ type RowActions = {
   answers: (item: BotItem) => Answer[] | undefined
   onQuick: (item: BotItem, answers?: Answer[]) => void
   onUndo: (item: BotItem) => void
-  selected: number | null
+  selected: string | null
   expanded: string | null
   details: Record<string, DetailState>
   openNote: { number: number; text: string } | null
@@ -1204,7 +1207,7 @@ function Group({
               ${group.rows.map(
                 (item) =>
                   html`<${Row}
-                    key=${item.number}
+                    key=${itemKey(item)}
                     item=${item}
                     room=${board.groups.find((entry) => entry.id === item.groupId)?.name ?? null}
                     avatar=${board.avatars[item.bot] ?? null}
@@ -1218,7 +1221,7 @@ function Group({
                     fresh=${actions.fresh(item)}
                     quick=${actions.quick(item)}
                     answers=${actions.answers(item)}
-                    selected=${actions.selected === item.number}
+                    selected=${actions.selected === itemKey(item)}
                     onToggle=${() => actions.onToggle(item)}
                     onOpenChat=${() => actions.onOpenChat(item)}
                     onSnooze=${(until: number | null) => actions.onSnooze(item, until)}
@@ -1318,12 +1321,14 @@ export function App() {
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
   const [quick, setQuick] = useState<Record<string, QuickState>>({})
   const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
-  const quickKey = (item: BotItem) => `${item.number}:${item.questionId ?? ''}`
+  const quickKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const [announce, setAnnounce] = useState<string | null>(null)
-  function say(text: string): void {
-    setAnnounce(text)
-    setTimeout(() => setAnnounce((current) => (current === text ? null : current)), 6_000)
+  const [announce, setAnnounce] = useState<{ text: string; failed: boolean } | null>(null)
+  function say(text: string, failed = false): void {
+    const said = { text, failed }
+    setAnnounce(said)
+    // a refusal stays until the next answer: its card may have left the list
+    if (!failed) setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
   }
   /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
   function quickAnswer(item: BotItem, answers?: Answer[]): void {
@@ -1333,6 +1338,7 @@ export function App() {
     // a refused answer can be sent again; one waiting or gone cannot be sent twice
     if (!given.length || (quick[key] && typeof quick[key] === 'string')) return
     markSeen(item)
+    setAnnounce(null)
     setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
     // an unfolded card says it itself; a folded row has only this line to say so
@@ -1350,27 +1356,32 @@ export function App() {
     // taken back, it must not stand as given when the card is opened again
     setQuickAnswers(without)
     // an unfolded card puts the keyboard back on the question itself
-    if (expanded !== itemKey(item))
-      document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus()
+    if (expanded !== itemKey(item)) rowOf(item)?.focus()
   }
   async function deliver(item: BotItem, key: string, answers: Answer[]): Promise<void> {
     delete timers.current[key]
     setQuick((all) => ({ ...all, [key]: 'sending' }))
     // the card is about to leave Needs you: the keyboard goes on with the next one
-    const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]
-    const at = rows.findIndex((row) => row.dataset.number === String(item.number))
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-item]')]
+    const at = rows.findIndex((row) => row.dataset.item === itemKey(item))
     const hadFocus = at >= 0 && rows[at]!.closest('li')?.contains(document.activeElement)
+    const refused = (error: string) => {
+      setQuick((all) => ({ ...all, [key]: { error } }))
+      // an unfolded card says it itself, unless the last read took it off the list
+      const { board: current, expanded: unfolded } = latest.current
+      const listed = current?.items.some((other) => itemKey(other) === itemKey(item))
+      if (unfolded !== itemKey(item) || !listed) say(error, true)
+    }
     try {
       const answer = await orca.plugin.request('item.answer', {
         number: item.number,
         bot: item.bot,
+        server: item.server,
         answers
       })
-      setQuick((all) => ({
-        ...all,
-        [key]: answer.sent ? 'sent' : { error: answer.reason ?? t().panel.notSent }
-      }))
-      if (answer.sent) {
+      if (!answer.sent) refused(answer.reason ?? t().panel.notSent)
+      else {
+        setQuick((all) => ({ ...all, [key]: 'sent' }))
         // an unfolded card says it is sent itself
         if (latest.current.expanded !== itemKey(item))
           say(
@@ -1384,7 +1395,7 @@ export function App() {
         if (hadFocus) (rows[at + 1] ?? rows[at - 1])?.focus()
       }
     } catch (failure) {
-      setQuick((all) => ({ ...all, [key]: { error: failure instanceof Error ? failure.message : String(failure) } }))
+      refused(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -1411,7 +1422,7 @@ export function App() {
       return keep ? all : { ...all, [key]: { status: 'loading' } }
     })
     try {
-      const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
+      const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot, server: item.server })
       if (read < order.shown) return
       order.shown = read
       setDetails((all) => ({ ...all, [key]: { status: 'ready', detail } }))
@@ -1445,7 +1456,7 @@ export function App() {
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
     try {
-      const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot })
+      const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot, server: item.server })
       setOpenNote(answer.opened ? null : { number: item.number, text: answer.reason ?? t().panel.chatNotOpened })
     } catch (failure) {
       setOpenNote({ number: item.number, text: failure instanceof Error ? failure.message : String(failure) })
@@ -1499,11 +1510,8 @@ export function App() {
     setUncapped((list) => (list.includes(key) ? list : [...list, key]))
     // unfold: false only selects the card, as J and K do, so its triage bar shows
     if (focus.unfold === false) {
-      setSelected(item.number)
-      setTimeout(
-        () => document.querySelector<HTMLButtonElement>(`button.item[data-number="${item.number}"]`)?.focus(),
-        100
-      )
+      setSelected(itemKey(item))
+      setTimeout(() => rowOf(item)?.focus(), 100)
       return
     }
     // brought to the top below, so it must not be held where it is
@@ -1547,7 +1555,7 @@ export function App() {
   // the keyboard walks the rows on screen, top to bottom; a row's own keys act on the selected card
   const [keysShown, setKeysShown] = useState(false)
   // the card J and K reached: Enter sends only there, never on a card focused by a click or Tab
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
   const latest = useRef({ view, board, expanded, selected })
   latest.current = { view, board, expanded, selected }
   useEffect(() => {
@@ -1556,17 +1564,17 @@ export function App() {
       if (isViewingImage()) return
       if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, select, [role="menu"]'))
         return
-      const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]
-      const own = target.closest('li')?.querySelector<HTMLButtonElement>('button.item[data-number]')
+      const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-item]')]
+      const own = target.closest('li')?.querySelector<HTMLButtonElement>('button.item[data-item]')
       const at = own ? rows.indexOf(own) : -1
       const { board: current, expanded: open, selected: picked } = latest.current
-      const item = at >= 0 ? current?.items.find((one) => String(one.number) === rows[at]!.dataset.number) : undefined
+      const item = at >= 0 ? current?.items.find((one) => itemKey(one) === rows[at]!.dataset.item) : undefined
       const move = (step: number) => {
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + step))]
         if (!next) return
         next.focus()
         next.scrollIntoView({ block: 'nearest' })
-        setSelected(Number(next.dataset.number))
+        setSelected(next.dataset.item ?? null)
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
       // arrows scroll the panel as usual until a card has the focus; J and K start from the top
@@ -1575,7 +1583,13 @@ export function App() {
       else if (key === '?') setKeysShown((shown) => !shown)
       else if (key === 'Escape' && keysShown) setKeysShown(false)
       else if (!item) return
-      else if (key === 'Enter' && !event.repeat && picked === item.number && open !== itemKey(item) && item.quickReply)
+      else if (
+        key === 'Enter' &&
+        !event.repeat &&
+        picked === itemKey(item) &&
+        open !== itemKey(item) &&
+        item.quickReply
+      )
         quickAnswer(item)
       else if (key === 'ArrowRight' && open !== itemKey(item)) void toggleItem(item)
       else if ((key === 'ArrowLeft' || key === 'Escape') && open === itemKey(item)) void toggleItem(item)
@@ -1666,7 +1680,9 @@ export function App() {
           </dl>`
         : null
     }
-    <p class="announce" role="status" aria-live="polite">${announce ?? ''}</p>
+    <p class=${announce?.failed ? 'announce error' : 'announce'} role="status" aria-live="polite">
+      ${announce?.text ?? ''}
+    </p>
     <${BotStrip}
       bots=${view.bots}
       teams=${view.teams}

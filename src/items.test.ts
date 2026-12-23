@@ -114,6 +114,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
   }
   assert.deepEqual(toBotItem('Cofounder', raw), {
     bot: 'Cofounder',
+    server: null,
     number: 90,
     status: 'needs_you',
     title: 'Kinkslap : envoyer les e-mails',
