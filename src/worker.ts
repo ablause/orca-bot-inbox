@@ -457,9 +457,10 @@ const fingerprint = (board: Board) => JSON.stringify([board.items, board.failure
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
-  const { plugins } = await cli<{ plugins?: { pluginKey?: unknown }[] }>(runner, ['plugin', 'list'])
+  const { plugins } = await cli<{ plugins?: { pluginKey?: unknown }[] }>(runner, onServer(['plugin', 'list'], null))
   const key = plugins?.map((plugin) => plugin.pluginKey).find((k) => typeof k === 'string' && k.endsWith('.bot-inbox'))
-  if (typeof key === 'string') await runner(['plugin', 'open', key, '--panel', 'bot-inbox', '--json'])
+  if (typeof key === 'string')
+    await runner([...onServer(['plugin', 'open', key, '--panel', 'bot-inbox'], null), '--json'])
 }
 
 const POLL_MS = 45_000
