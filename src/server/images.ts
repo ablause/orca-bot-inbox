@@ -45,6 +45,7 @@ function orientationOf(segment: Buffer): number {
 
 /** The size a browser draws a JPEG at: its frame's, turned when its EXIF says the photo is on its side. */
 function jpegSize(data: Buffer): ImageSize {
+  let frame: ImageSize | null = null
   let turned = false
   let at = 2
   while (data[at] === 0xff) {
@@ -53,8 +54,10 @@ function jpegSize(data: Buffer): ImageSize {
       at += 1
       continue
     }
-    // a marker with no length, or the image's own data, has no place before the frame: a decoder would
-    // step over it differently and find another size than the one checked here
+    // the image's own data: every header before it was read
+    if (marker === 0xda && frame) return turned ? { width: frame.height, height: frame.width } : frame
+    // a marker with no length has no place in the headers: a decoder would step over it differently and
+    // find another size than the one checked here
     if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xda)) break
     const length = data.readUInt16BE(at + 2)
     if (length < 2) break
@@ -68,13 +71,13 @@ function jpegSize(data: Buffer): ImageSize {
     }
     // every start-of-frame marker, without the three of its range that mean something else
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      const height = data.readUInt16BE(at + 5)
-      const width = data.readUInt16BE(at + 7)
-      return turned ? { width: height, height: width } : { width, height }
+      // some decoders take the last frame, so a small one could hide the real one
+      if (frame) break
+      frame = { height: data.readUInt16BE(at + 5), width: data.readUInt16BE(at + 7) }
     }
     at += 2 + length
   }
-  throw new Error('no frame in this JPEG')
+  throw new Error('no single frame before the data of this JPEG')
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])

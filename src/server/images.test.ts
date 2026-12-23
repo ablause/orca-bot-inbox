@@ -14,7 +14,7 @@ function png(width: number, height: number, bytes = 64): Buffer {
   return data
 }
 
-/** A JPEG's headers: an EXIF segment giving the orientation, then the frame. */
+/** A JPEG's headers: an EXIF segment giving the orientation, then the frame, up to the image's data. */
 function jpeg(width: number, height: number, orientation: number): Buffer {
   const exif = Buffer.alloc(36)
   exif.set([0xff, 0xe1, 0, 34])
@@ -29,7 +29,7 @@ function jpeg(width: number, height: number, orientation: number): Buffer {
   const frame = Buffer.from([0xff, 0xc2, 0, 17, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0])
   frame.writeUInt16BE(height, 5)
   frame.writeUInt16BE(width, 7)
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), exif, frame])
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), exif, frame, Buffer.from([0xff, 0xda])])
 }
 
 /** Orca's attachments folder and one beside it, in a folder removed after the check. */
@@ -112,7 +112,12 @@ test('refuses what is too large, of another kind, cut short, or gone, before it 
     const [start, rest] = [jpeg(10, 10, 1).subarray(0, 2), jpeg(10, 10, 1).subarray(2)]
     for (const marker of [0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda])
       await refused('hidden.jpg', Buffer.concat([start, Buffer.from([0xff, marker, 0, 2]), rest]))
-    await refused('no-length.jpg', Buffer.concat([start, Buffer.from([0xff, 0xe0, 0, 0]), rest]))
+    // a frame of no length whose size could still be read
+    await refused('no-length.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 0, 8, 0, 10, 0, 10, 0xff, 0xda]))
+    // a small frame before the real one, which some decoders take instead
+    for (const marker of [0xc0, 0xc5])
+      await refused('two-frames.jpg', Buffer.concat([start, Buffer.from([0xff, marker, 0, 7, 8, 0, 10, 0, 10]), rest]))
+    await refused('no-data.jpg', jpeg(10, 10, 1).subarray(0, -2))
     await refused('gone.png')
     // a folder is no regular file
     await refused('.')
