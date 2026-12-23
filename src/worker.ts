@@ -41,6 +41,12 @@ export type Environment = string | null
 export const onServer = (args: string[], environment: Environment): string[] =>
   environment ? [...args, '--environment', environment] : args
 
+/** An item number as the CLI takes it: anything else a panel request holds could pass for a flag. */
+function itemId(number: number): string {
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error('not an item number')
+  return String(number)
+}
+
 type BotRef = { id: string; name: string; environment: Environment }
 
 /**
@@ -186,7 +192,7 @@ export async function showItem(
   environment: Environment = null,
   measure: (path: string) => Promise<ImageSize | null> = pictureSize
 ): Promise<ItemDetail> {
-  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
+  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment))
   const detail = toItemDetail(raw)
   // a paired server's paths name files of that computer: nothing is read here
   if (environment) return detail
@@ -211,7 +217,7 @@ export async function imageOf(
   read: (path: string) => Promise<Picture | null> = readPicture
 ): Promise<SentImage | null> {
   if (environment) return null
-  const raw = await cli<RawShow>(runner, ['bot', 'item', 'show', String(number)])
+  const raw = await cli<RawShow>(runner, ['bot', 'item', 'show', itemId(number)])
   const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
   const image = asked.find((_, place) => place === index)
   const picture = image ? await read(image.path) : null
@@ -250,7 +256,7 @@ export async function answerItem(
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
-  }>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
+  }>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment))
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
@@ -270,7 +276,7 @@ export async function answerItem(
         '--type',
         'status',
         '--item',
-        String(number),
+        itemId(number),
         '--subject',
         t().answerSubject(number),
         '--body',

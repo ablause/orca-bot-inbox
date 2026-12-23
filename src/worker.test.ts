@@ -538,6 +538,22 @@ test("a paired server's images are counted, and never read on this computer", as
   assert.equal(await imageOf(runner, 12, 'e1', 0, 'build-mac', read), null)
 })
 
+test('what is no item number never reaches the CLI', async () => {
+  const { answerItem, imageOf, showItem } = await import('./worker')
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({})
+  }
+  for (const sent of ['--environment=x', '12', 0, -1, 1.5, NaN, null, undefined]) {
+    const number = sent as number
+    await assert.rejects(showItem(runner, number), /not an item number/)
+    await assert.rejects(imageOf(runner, number, 'e1', 0), /not an item number/)
+    await assert.rejects(answerItem(runner, number, [{ question: 'Q', reply: 'Oui' }]), /not an item number/)
+  }
+  assert.deepEqual(calls, [])
+})
+
 test('an image is asked for by its place in the question shown, and no other question gives one', async () => {
   const { imageOf } = await import('./worker')
   const runner = illustrated([
