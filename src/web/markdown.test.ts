@@ -104,6 +104,30 @@ test('links: a bare address opens without the punctuation around it, also on a c
     ['_https://x.dev/a_.', 'https://x.dev/a'],
     ['see __https://x.dev/a_b__', 'https://x.dev/a_b'],
     ['https://x.dev/a_', 'https://x.dev/a_'],
+    ['https://ko.wikipedia.org/wiki/서울', 'https://ko.wikipedia.org/wiki/%EC%84%9C%EC%9A%B8'],
+    ['https://x.dev를 보세요', 'https://x.dev/'],
+    ['https://x.dev/를 보세요', 'https://x.dev/'],
+    ['https://x.dev:3000에서', 'https://x.dev:3000/'],
+    ['링크(https://x.dev)를 보세요', 'https://x.dev/'],
+    ['https://x.dev(참고)', 'https://x.dev/'],
+    ['_https://x.dev_를', 'https://x.dev/'],
+    ['(http://localhost:3000)에서', 'http://localhost:3000/'],
+    ['http://nas:8080에서 확인하세요', 'http://nas:8080/'],
+    ['https://x.dev/에서도 볼 수 있습니다', 'https://x.dev/'],
+    ['https://x.dev/docs/から始めて', 'https://x.dev/docs/'],
+    ['(https://x.dev/12)(참고)', 'https://x.dev/12'],
+    ['https://github.com/orca/にアクセスしてください', 'https://github.com/orca/'],
+    ['_https://x.dev/a_를 보세요', 'https://x.dev/a'],
+    ['https://x.dev/a(참고)', 'https://x.dev/a'],
+    ['https://ko.wikipedia.org/wiki/서울_(동음이의)', new URL('https://ko.wikipedia.org/wiki/서울_(동음이의)').href],
+    ['https://ko.wikipedia.org/wiki/파일:서울.jpg', new URL('https://ko.wikipedia.org/wiki/파일:서울.jpg').href],
+    ['https://ja.wikipedia.org/wiki/人々', new URL('https://ja.wikipedia.org/wiki/人々').href],
+    ['https://example.한국/a', new URL('https://example.한국/a').href],
+    ['https://example한국.com/a', new URL('https://example한국.com/a').href],
+    ['https://v.dev/?urls=https://a.dev,https://b.dev', 'https://v.dev/?urls=https://a.dev,https://b.dev'],
+    ['~~https://x.dev/a~~', 'https://x.dev/a'],
+    ['https://x.dev/a\\_b', 'https://x.dev/a_b'],
+    [`https://x.dev/a${')'.repeat(20_000)}`, 'https://x.dev/a'],
     ['https://x.dev/été', 'https://x.dev/%C3%A9t%C3%A9']
   ])
     assert.deepEqual(
@@ -111,6 +135,33 @@ test('links: a bare address opens without the punctuation around it, also on a c
       [href],
       text
     )
+  for (const text of [
+    'https://a.dev,https://b.dev',
+    '(https://a.dev),(https://b.dev)',
+    '~~https://a.dev~~,~~https://b.dev~~',
+    '~~https://a.dev~~(https://b.dev)'
+  ])
+    assert.deepEqual(
+      links(text).map(([, address]) => address),
+      ['https://a.dev/', 'https://b.dev/'],
+      text
+    )
+  assert.deepEqual(
+    links('https://x.dev/1#c-1,https://x.dev/2').map(([, address]) => address),
+    ['https://x.dev/1#c-1', 'https://x.dev/2']
+  )
+  assert.deepEqual(links('https://로 시작하는 주소만'), [])
+  // the marks closing an address do not open the next emphasis
+  for (const text of ['__https://x.dev/a_b__ and __c__', '__https://x.dev/a_b.__ and __c__'])
+    assert.deepEqual(
+      parseInline(text).map((part) => part.kind),
+      ['text', 'text', 'text', 'strong'],
+      text
+    )
+  assert.deepEqual(
+    parseInline('https://x.dev/a **b**').map((part) => part.kind),
+    ['text', 'text', 'strong']
+  )
   assert.deepEqual(parseMarkdown('- un\n  https://x.dev/a')[0], {
     kind: 'list',
     ordered: false,
