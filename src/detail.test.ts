@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { contextOf, plainText, toItemDetail } from './detail'
+import { contextOf, plainText, questionImages, toItemDetail } from './detail'
 import { inLanguage } from './test-fixtures'
 
 const context = 'La panne du 25/11 a été vue avec 1 h 44 de retard.\nJe propose un service extérieur.'
@@ -102,10 +102,28 @@ test('more than five questions keep five and count the rest; a question with no 
     questionId: null,
     decisions: [],
     moreDecisions: 0,
+    images: [],
     explanation: null,
     description: null,
     history: []
   })
+})
+
+test("the images are the current question's, named without their path, whatever the CLI sends", () => {
+  const asked = {
+    item: { question: { text: 'Laquelle ?', images: [{ path: '/a/une.png', name: 'une.png', bytes: 9 }, null] } },
+    events: [{ kind: 'commented', at: 1, data: { text: 'Avant.', images: [{ path: '/a/old.png', name: 'old.png' }] } }]
+  }
+  assert.deepEqual(toItemDetail(asked).images, [
+    { name: 'une.png', size: null },
+    { name: '', size: null }
+  ])
+  // one that cannot be read keeps its place: the panel asks for an image by its index
+  assert.deepEqual(questionImages(asked), [
+    { name: 'une.png', path: '/a/une.png' },
+    { name: '', path: '' }
+  ])
+  assert.deepEqual(questionImages({ item: { question: { images: 'none' } } }), [])
 })
 
 test('prose helpers', () => {

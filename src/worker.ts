@@ -3,12 +3,13 @@
 // and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, toBotItem } from './items.ts'
-import { toItemDetail } from './detail.ts'
+import { questionImages, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
-import type { Board, BotGroup, BotItem, ItemDetail } from './protocol.ts'
+import type { Board, BotGroup, BotItem, ImageSize, ItemDetail, SentImage } from './protocol.ts'
 import { botAvatars } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
+import { pictureSize, readPicture, type Picture } from './server/images.ts'
 import { orcaCommand } from './server/orca-cli.ts'
 
 /** Pages of 100, the CLI's maximum; a bot past this many open items is cut short. */
@@ -36,9 +37,21 @@ async function cli<T>(runner: Runner, args: string[]): Promise<T> {
  */
 export type Environment = string | null
 
-/** `--environment <server>` for a bot on a paired server; nothing for one on this computer. */
-export const onServer = (args: string[], environment: Environment): string[] =>
-  environment ? [...args, '--environment', environment] : args
+/**
+ * `--environment <server>` for a bot on a paired server, `local` for one on this computer: without
+ * it, an inherited ORCA_ENVIRONMENT would send the command to a server whose files are not here.
+ */
+export const onServer = (args: string[], environment: Environment): string[] => [
+  ...args,
+  '--environment',
+  environment ?? 'local'
+]
+
+/** An item number as the CLI takes it: anything else a panel request holds could pass for a flag. */
+function itemId(number: number): string {
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error('not an item number')
+  return String(number)
+}
 
 type BotRef = { id: string; name: string; environment: Environment }
 
@@ -49,10 +62,10 @@ type BotRef = { id: string; name: string; environment: Environment }
  * computer's Orca has no bot by that name.
  */
 async function botRefs(runner: Runner): Promise<BotRef[]> {
-  const { bots } = await cli<{ bots?: { id?: unknown; name?: unknown; server?: { on?: unknown } | null }[] }>(runner, [
-    'bot',
-    'list'
-  ])
+  const { bots } = await cli<{ bots?: { id?: unknown; name?: unknown; server?: { on?: unknown } | null }[] }>(
+    runner,
+    onServer(['bot', 'list'], null)
+  )
   return (bots ?? []).flatMap((bot) =>
     typeof bot.name === 'string'
       ? [
@@ -179,8 +192,52 @@ export function environmentOf(
   return bot ? (servers[bot] ?? null) : null
 }
 
-export async function showItem(runner: Runner, number: number, environment: Environment = null): Promise<ItemDetail> {
-  return toItemDetail(await cli(runner, onServer(['bot', 'item', 'show', String(number)], environment)))
+export async function showItem(
+  runner: Runner,
+  number: number,
+  environment: Environment = null,
+  measure: (path: string) => Promise<ImageSize | null> = pictureSize
+): Promise<ItemDetail> {
+  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment))
+  const detail = toItemDetail(raw)
+  // a paired server's paths name files of that computer: nothing is read here
+  if (environment) return detail
+  // the sizes come with the content, so the panel keeps each image's place before it arrives
+  const images = await Promise.all(
+    questionImages(raw).map(async ({ name, path }) => ({ name, size: await measure(path) }))
+  )
+  return { ...detail, images }
+}
+
+let lastRead: Promise<unknown> = Promise.resolve()
+/** One image at a time: a large one takes hundreds of megabytes to make smaller. */
+function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  const turn = lastRead.then(read)
+  lastRead = turn.catch(() => undefined)
+  return turn
+}
+
+/**
+ * One image of the item's question, or null. The panel names it by its place, never by
+ * a path, and says which question it shows: the item is read again, and another question's image is
+ * never passed for the one asked.
+ */
+export async function imageOf(
+  runner: Runner,
+  number: number,
+  questionId: string | null,
+  index: number,
+  environment: Environment = null,
+  read: (path: string) => Promise<Picture | null> = readPicture
+): Promise<SentImage | null> {
+  if (environment) return null
+  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', itemId(number)], null))
+  const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
+  const image = asked.find((_, place) => place === index)
+  const picture = image ? await inTurn(() => read(image.path)) : null
+  if (!picture) return null
+  const { type, data, width, height } = picture
+  return { src: `data:${type};base64,${data.toString('base64')}`, width, height }
 }
 
 /** One question of the item and the reply the person chose or wrote for it. */
@@ -213,7 +270,7 @@ export async function answerItem(
   if (!given.length) return { sent: false, reason: t().pickAnAnswer }
   const { item } = await cli<{
     item?: { status?: unknown; title?: unknown; owner?: { name?: unknown }; question?: { eventId?: unknown } | null }
-  }>(runner, onServer(['bot', 'item', 'show', String(number)], environment))
+  }>(runner, onServer(['bot', 'item', 'show', itemId(number)], environment))
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
@@ -233,7 +290,7 @@ export async function answerItem(
         '--type',
         'status',
         '--item',
-        String(number),
+        itemId(number),
         '--subject',
         t().answerSubject(number),
         '--body',
@@ -400,9 +457,10 @@ const fingerprint = (board: Board) => JSON.stringify([board.items, board.failure
 
 /** Shows this plugin's panel: no host method does, so the CLI opens it by the key Orca gave the plugin. */
 async function openPanel(runner: Runner): Promise<void> {
-  const { plugins } = await cli<{ plugins?: { pluginKey?: unknown }[] }>(runner, ['plugin', 'list'])
+  const { plugins } = await cli<{ plugins?: { pluginKey?: unknown }[] }>(runner, onServer(['plugin', 'list'], null))
   const key = plugins?.map((plugin) => plugin.pluginKey).find((k) => typeof k === 'string' && k.endsWith('.bot-inbox'))
-  if (typeof key === 'string') await runner(['plugin', 'open', key, '--panel', 'bot-inbox', '--json'])
+  if (typeof key === 'string')
+    await runner([...onServer(['plugin', 'open', key, '--panel', 'bot-inbox'], null), '--json'])
 }
 
 const POLL_MS = 45_000
@@ -536,6 +594,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
   orca.panels.handle('item.show', async ({ number, bot }) => showItem(orcaCli, number, await where({ bot, number })))
+  orca.panels.handle('item.image', async ({ number, bot, questionId, index }) => ({
+    // refused rather than failed: the panel asks again only when the worker itself went away
+    image: await imageOf(orcaCli, number, questionId, index, await where({ bot, number })).catch(() => null)
+  }))
   orca.panels.handle('chat.open', async ({ chatId, bot }) =>
     openChat(
       orcaCli,

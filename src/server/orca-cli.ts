@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { orcaUserData } from './user-data.ts'
 
 export type CliLookup = {
   platform?: NodeJS.Platform
@@ -47,8 +48,7 @@ export function orcaCommand({
   const dirs = [...orcaFolders(platform, home), ...(env.PATH ?? '').split(delimiter)].filter(Boolean)
   const files = dirs.map((dir) => join(dir, name))
   if (platform === 'linux') {
-    const userData = env.ORCA_USER_DATA_PATH?.trim() || join(home, '.config/orca')
-    files.unshift(join(userData, 'linux-orca-cli-shim/orca'))
+    files.unshift(join(orcaUserData(platform, env, home), 'linux-orca-cli-shim/orca'))
   }
   return files.find((file) => exists(file)) ?? name
 }

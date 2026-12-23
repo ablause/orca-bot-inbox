@@ -402,7 +402,7 @@ test("a paired server's bots are read on that server, this computer's bots here"
         unreachable: []
       })
     const bot = args[args.indexOf('--bot') + 1]
-    const remote = args.includes('--environment')
+    const remote = args.includes('build-mac')
     // as Orca answers: a server's bot is unknown to the other computer
     if ((bot === 'Reviewer') !== remote) throw new Error(`No bot named ${bot}`)
     return envelope({ items: [{ number: bot === 'Reviewer' ? 76 : 3, status: 'needs_you', title: 'T', createdAt: 1 }] })
@@ -419,8 +419,9 @@ test("a paired server's bots are read on that server, this computer's bots here"
   assert.deepEqual(board.servers, { Reviewer: 'build-mac' })
   const list = calls.find((args) => args.includes('Reviewer'))!
   assert.deepEqual(list.slice(-3), ['--environment', 'build-mac', '--json'])
-  assert.ok(!calls.find((args) => args.includes('Local'))!.includes('--environment'))
-  assert.ok(!calls[0]!.includes('--environment'))
+  // said outright, so an inherited ORCA_ENVIRONMENT sends none of this computer's reads elsewhere
+  assert.deepEqual(calls.find((args) => args.includes('Local'))!.slice(-3), ['--environment', 'local', '--json'])
+  assert.deepEqual(calls[0], ['bot', 'list', '--environment', 'local', '--json'])
 })
 
 test('an item, a chat or a bot of the last read names the server to ask', async () => {
@@ -447,7 +448,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
 })
 
 test("an item of a paired server's bot is shown and answered on that server", async () => {
-  const { answerItem, showItem } = await import('./worker')
+  const { answerItem, imageOf, showItem } = await import('./worker')
   const calls: string[][] = []
   const runner = async (args: string[]) => {
     calls.push(args)
@@ -468,10 +469,13 @@ test("an item of a paired server's bot is shown and answered on that server", as
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.equal(send[send.indexOf('--to') + 1], 'bot:Reviewer')
   assert.deepEqual(send.slice(-3), ['--environment', 'build-mac', '--json'])
-  // this computer's bot: no --environment, as before
+  // this computer's bot: this computer's Orca, whatever the worker inherited
   calls.length = 0
   await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }])
-  assert.ok(calls.every((args) => !args.includes('--environment')))
+  await showItem(runner, 3)
+  await imageOf(runner, 3, 'e1', 0)
+  assert.equal(calls.length, 4)
+  assert.ok(calls.every((args) => args.slice(-3).join(' ') === '--environment local --json'))
 })
 
 test("a paired server's chat is found on that server and opened here, a Git worktree by this Orca's id for it", async () => {
@@ -507,4 +511,107 @@ test("a paired server's chat is found on that server and opened here, a Git work
   opened.length = 0
   await openChat(runner, open, 'worker-chat', [], 'build-mac', async () => [])
   assert.deepEqual(opened, ['repo-1::/Users/alice/projects/demo-app'])
+})
+
+const illustrated = (images: { path: string; name: string }[]) => async () =>
+  envelope({ item: { number: 12, status: 'needs_you', question: { eventId: 'e1', text: 'Laquelle ?', images } } })
+const picture = (bytes = 3) => ({ type: 'image/png' as const, width: 1200, height: 900, data: Buffer.alloc(bytes) })
+
+test('an unfolded item says the size of each image, and which ones the panel cannot show', async () => {
+  const { showItem } = await import('./worker')
+  const runner = illustrated([
+    { path: '/store/une.png', name: 'une.png' },
+    { path: '/store/lourde.png', name: 'lourde.png' }
+  ])
+  const detail = await showItem(runner, 12, null, async (path) =>
+    path === '/store/une.png' ? { width: 1200, height: 900 } : null
+  )
+  assert.deepEqual(detail.images, [
+    { name: 'une.png', size: { width: 1200, height: 900 } },
+    { name: 'lourde.png', size: null }
+  ])
+  // no path ever reaches the panel
+  assert.equal(JSON.stringify(detail).includes('/store'), false)
+})
+
+test("a paired server's images are counted, and never read on this computer", async () => {
+  const { imageOf, showItem } = await import('./worker')
+  const runner = illustrated([{ path: '/store/une.png', name: 'une.png' }])
+  const read = async () => assert.fail('read a path of another computer')
+  assert.deepEqual((await showItem(runner, 12, 'build-mac', read)).images, [{ name: 'une.png', size: null }])
+  assert.equal(await imageOf(runner, 12, 'e1', 0, 'build-mac', read), null)
+})
+
+test('what is no item number never reaches the CLI', async () => {
+  const { answerItem, imageOf, showItem } = await import('./worker')
+  const calls: string[][] = []
+  const runner = async (args: string[]) => {
+    calls.push(args)
+    return envelope({})
+  }
+  for (const sent of ['--environment=x', '12', 0, -1, 1.5, NaN, null, undefined]) {
+    const number = sent as number
+    await assert.rejects(showItem(runner, number), /not an item number/)
+    await assert.rejects(imageOf(runner, number, 'e1', 0), /not an item number/)
+    await assert.rejects(answerItem(runner, number, [{ question: 'Q', reply: 'Oui' }]), /not an item number/)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('an image is asked for by its place in the question shown, and no other question gives one', async () => {
+  const { imageOf } = await import('./worker')
+  const runner = illustrated([
+    { path: '/store/une.png', name: 'une.png' },
+    { path: '/store/deux.png', name: 'deux.png' }
+  ])
+  const paths: string[] = []
+  const read = async (path: string) => {
+    paths.push(path)
+    return picture()
+  }
+  assert.deepEqual(await imageOf(runner, 12, 'e1', 1, null, read), {
+    src: 'data:image/png;base64,AAAA',
+    width: 1200,
+    height: 900
+  })
+  assert.deepEqual(paths, ['/store/deux.png'])
+  assert.equal(await imageOf(runner, 12, 'e0', 1, null, read), null)
+  assert.equal(await imageOf(runner, 12, 'e1', 2, null, read), null)
+  assert.equal(await imageOf(runner, 12, 'e1', -1, null, read), null)
+  assert.equal(await imageOf(runner, 12, 'e1', '__proto__' as unknown as number, null, read), null)
+  assert.equal(paths.length, 1)
+})
+
+test('images asked for together are read one at a time, and one that fails holds none of the others', async () => {
+  const { imageOf } = await import('./worker')
+  const runner = illustrated(['/a/un.png', '/a/deux.png', '/a/trois.png'].map((path) => ({ path, name: 'x' })))
+  let reading = 0
+  const read = async (path: string) => {
+    assert.equal(++reading, 1)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    reading--
+    if (path === '/a/un.png') throw new Error('unreadable')
+    return { type: 'image/png' as const, data: Buffer.from(path), width: 1, height: 1 }
+  }
+  const [first, ...others] = await Promise.allSettled([0, 1, 2].map((at) => imageOf(runner, 12, 'e1', at, null, read)))
+  assert.equal(first!.status === 'rejected' && first!.reason.message, 'unreadable')
+  assert.deepEqual(
+    others.map((other) => other.status === 'fulfilled' && other.value?.src),
+    ['/a/deux.png', '/a/trois.png'].map((path) => `data:image/png;base64,${Buffer.from(path).toString('base64')}`)
+  )
+})
+
+test('the largest image and the fullest item each fit in one panel message', async () => {
+  const { imageOf, showItem } = await import('./worker')
+  const { MAX_IMAGE_BYTES } = await import('./server/images')
+  const cap = 1024 * 1024
+  const room = 64 * 1024
+  const read = async () => picture(MAX_IMAGE_BYTES)
+  // Orca attaches twenty images at most, with names of 200 bytes at most
+  const full = Array.from({ length: 20 }, () => ({ path: '/store/une.png', name: 'n'.repeat(200) }))
+  const image = await imageOf(illustrated(full), 12, 'e1', 0, null, read)
+  assert.ok(image)
+  assert.ok(Buffer.byteLength(JSON.stringify({ image })) < cap - room)
+  // the content carries sizes, never the images themselves
+  assert.ok(Buffer.byteLength(JSON.stringify(await showItem(illustrated(full), 12))) < room)
 })

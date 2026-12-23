@@ -5,6 +5,8 @@ import { whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
+import { Icon } from './icon'
+import { isViewingImage, QuestionImages } from './images'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
 import { holdInPlace, Reveal, REVEAL_MS, useTitleUnfold } from './reveal'
 import {
@@ -38,76 +40,6 @@ function shownReplies<Reply extends { recommended: boolean }>(replies: Reply[]):
 const UNDO_MS = 4_000
 const FIRST_READ_RETRIES = 3
 const RETRY_AFTER_MS = 3_000
-
-const PATHS = {
-  refresh: [
-    'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8',
-    'M21 3v5h-5',
-    'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
-    'M8 16H3v5'
-  ],
-  chevron: ['m9 18 6-6-6-6'],
-  keyboard: [
-    'M10 8h.01',
-    'M12 12h.01',
-    'M14 8h.01',
-    'M16 12h.01',
-    'M18 8h.01',
-    'M6 8h.01',
-    'M7 16h10',
-    'M8 12h.01',
-    'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z'
-  ],
-  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
-  check: ['M20 6 9 17l-5-5'],
-  star: [
-    'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'
-  ],
-  pr: [
-    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M13 6h3a2 2 0 0 1 2 2v7',
-    'M6 9v12'
-  ],
-  prDraft: [
-    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M18 6V5',
-    'M18 11v-1',
-    'M6 9v12'
-  ],
-  prMerged: ['M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M6 21V9a9 9 0 0 0 9 9'],
-  prClosed: [
-    'M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-    'M6 9v12',
-    'm21 3-6 6',
-    'm21 9-6-6',
-    'M18 11.5V15'
-  ],
-  cross: ['M18 6 6 18', 'm6 6 12 12'],
-  chat: [
-    'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'
-  ],
-  external: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']
-} as const
-
-function Icon({ name, size = 14, spin = false }: { name: keyof typeof PATHS; size?: number; spin?: boolean }) {
-  return html`<svg
-    class=${`icon${spin ? ' spin' : ''}`}
-    width=${size}
-    height=${size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    ${PATHS[name].map((d) => html`<path d=${d} />`)}
-  </svg>`
-}
 
 /** Linear-style status rings: needs you is a filled amber dot, in progress half full, waiting a quarter, planned dashed. */
 function StatusRing({ status }: { status: GroupKey }) {
@@ -609,6 +541,7 @@ function Detail({
   answers,
   onAnswer,
   onUndo,
+  onOpenChat,
   folds = []
 }: {
   item: BotItem
@@ -619,6 +552,7 @@ function Detail({
   answers: Answer[] | undefined
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
+  onOpenChat: () => void
   folds?: FocusRequest['open']
 }) {
   const strings = t().panel
@@ -737,7 +671,7 @@ function Detail({
     const onKey = (event: KeyboardEvent) => {
       const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
       const target = event.target as HTMLElement
-      if (at === null || event.defaultPrevented || event.repeat) return
+      if (at === null || event.defaultPrevented || event.repeat || isViewingImage()) return
       if (rootRef.current?.closest('[inert]')) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
@@ -794,12 +728,24 @@ function Detail({
   const longDescription = (detail.description?.length ?? 0) > LONG_DESCRIPTION
   // with an explanation above, the description folds even when short: the same facts are not shown twice
   const showDescription = descriptionOpen ?? (!longDescription && !detail.explanation)
+  // a lone question reads as in Orca: the ask, its images, the replies. Several share the images, which
+  // then stand above them all, so answering one never moves them.
+  const images = html`<${QuestionImages}
+    key=${`${item.bot}:${item.number}:${detail.questionId}`}
+    images=${detail.images}
+    bot=${item.bot}
+    number=${item.number}
+    questionId=${detail.questionId}
+    onOpenChat=${item.chatId ? onOpenChat : null}
+  />`
+  const lone = detail.decisions.length === 1
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
   return html`<div class="detail" ref=${rootRef}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
+      ${lone ? null : images}
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -810,21 +756,22 @@ function Detail({
               // an answered question folds to one line, and stays one press away from a change
               if (!isOpen && reply !== undefined)
                 return html`<div class="answered-line">
-                  ${
-                    canAnswer || quick === 'pending'
-                      ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
-                          <${Icon} name="check" size=${13} />
-                          <span class="aq">${number}${plainText(decision.question)}</span>
-                          <span class="ar">${reply}</span>
-                          <span class="change">${strings.change}</span>
-                        </button>`
-                      : html`<p class="answered">
-                          <${Icon} name="check" size=${13} />
-                          <span class="aq">${number}${plainText(decision.question)}</span>
-                          <span class="ar">${reply}</span>
-                        </p>`
-                  }
-                </div>`
+                    ${
+                      canAnswer || quick === 'pending'
+                        ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
+                            <${Icon} name="check" size=${13} />
+                            <span class="aq">${number}${plainText(decision.question)}</span>
+                            <span class="ar">${reply}</span>
+                            <span class="change">${strings.change}</span>
+                          </button>`
+                        : html`<p class="answered">
+                            <${Icon} name="check" size=${13} />
+                            <span class="aq">${number}${plainText(decision.question)}</span>
+                            <span class="ar">${reply}</span>
+                          </p>`
+                    }
+                  </div>
+                  ${lone ? images : null}`
               // a question still to come, or left without an answer, waits as one muted line
               if (!isOpen && (canAnswer || given))
                 return html`<p class="upcoming">${number}${plainText(decision.question)}</p>`
@@ -832,6 +779,7 @@ function Detail({
               const replies = shownReplies(decision.replies)
               return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
                 <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
+                ${lone ? images : null}
                 ${
                   replies.length
                     ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
@@ -1076,6 +1024,18 @@ function Row({
                 ></span
               >`
         }
+        ${
+          // no chip: a chip is one of the states competing for the line's end, and this one must always show
+          item.images && !expanded
+            ? html`<span
+                class="with-images tabular"
+                role="img"
+                aria-label=${strings.withImages(item.images)}
+                title=${strings.withImages(item.images)}
+                ><${Icon} name="image" size=${13} />${item.images > 1 ? item.images : null}</span
+              >`
+            : null
+        }
         ${(() => {
           // one chip closing the second line, so the title keeps its width folded or not: the one that
           // most needs a look wins, and both stay in its tooltip and in the unfolded card
@@ -1189,6 +1149,7 @@ function Row({
         answers=${answers}
         onAnswer=${onAnswer}
         onUndo=${onUndo}
+        onOpenChat=${onOpenChat}
         folds=${folds?.open ?? []}
       />
     <//>
@@ -1464,7 +1425,13 @@ export function App() {
   /** The content is read live, the board now and then: a question the bot changed since is taken from the content. */
   function adoptQuestion(item: BotItem, detail: ItemDetail): void {
     const question = detail.decisions.map((decision) => decision.question).join(' · ') || null
-    const asked = { question, questionId: detail.questionId, quickReply: null, answeredAt: null }
+    const asked = {
+      question,
+      questionId: detail.questionId,
+      images: detail.images.length,
+      quickReply: null,
+      answeredAt: null
+    }
     setBoard(
       (shown) =>
         shown && {
@@ -1586,6 +1553,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
+      if (isViewingImage()) return
       if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, select, [role="menu"]'))
         return
       const rows = [...document.querySelectorAll<HTMLButtonElement>('button.item[data-number]')]

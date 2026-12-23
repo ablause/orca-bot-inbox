@@ -126,6 +126,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     prs: [],
     snoozedUntil: null,
     questionId: null,
+    images: 0,
     answeredAt: null,
     quickReply: null
   })
@@ -310,4 +311,15 @@ test('the Language setting wins over the machine, and auto or anything else foll
   assert.equal(localeLanguage('fr@euro'), 'fr')
   assert.equal(localeLanguage('kok-IN'), 'en')
   assert.equal(localeLanguage('en-US'), 'en')
+})
+
+test('a row counts the images of its question, whatever the CLI sends, and nothing else of them', () => {
+  const row = (question: object | null) =>
+    toBotItem('Designer', { number: 1, status: 'needs_you', title: 'Une', createdAt: NOW, question }, NOW)
+  const image = { path: '/store/une.png', name: 'une.png', bytes: 9 }
+  assert.equal(row({ text: 'Laquelle ?', images: [image, image] })?.images, 2)
+  assert.equal(JSON.stringify(row({ text: 'Laquelle ?', images: [image] })).includes('une.png'), false)
+  assert.equal(row({ text: 'Laquelle ?' })?.images, 0)
+  assert.equal(row({ text: 'Laquelle ?', images: 'none' })?.images, 0)
+  assert.equal(row(null)?.images, 0)
 })

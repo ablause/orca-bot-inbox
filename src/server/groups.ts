@@ -3,8 +3,8 @@
 // query and closed at once: the plugin never writes there. No database, or a build with no groups
 // table, reads as no groups; a read that fails is thrown, so the worker keeps the groups it had.
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { orcaUserData } from './user-data.ts'
 
 /** A group as its stored record holds it: members by bot id, each in the room through one session. */
 type RawGroup = {
@@ -26,19 +26,6 @@ export type StoredGroup = {
   workspaceId: string | null
   /** The sessions its members speak through, in the room and its threads, current or former. */
   sessionIds: string[]
-}
-
-/** Where Orca keeps its data: the folder Electron names after the app, `Orca`, on every platform. */
-export function orcaUserData(
-  platform: NodeJS.Platform = process.platform,
-  env: Record<string, string | undefined> = process.env,
-  home = homedir()
-): string {
-  const set = env.ORCA_USER_DATA_PATH?.trim()
-  if (set) return set
-  if (platform === 'darwin') return join(home, 'Library/Application Support/Orca')
-  if (platform === 'win32') return join(env.APPDATA ?? join(home, 'AppData/Roaming'), 'Orca')
-  return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'Orca')
 }
 
 const strings = (value: unknown): string[] =>
