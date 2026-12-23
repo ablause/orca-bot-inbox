@@ -37,9 +37,15 @@ async function cli<T>(runner: Runner, args: string[]): Promise<T> {
  */
 export type Environment = string | null
 
-/** `--environment <server>` for a bot on a paired server; nothing for one on this computer. */
-export const onServer = (args: string[], environment: Environment): string[] =>
-  environment ? [...args, '--environment', environment] : args
+/**
+ * `--environment <server>` for a bot on a paired server, `local` for one on this computer: without
+ * it, an inherited ORCA_ENVIRONMENT would send the command to a server whose files are not here.
+ */
+export const onServer = (args: string[], environment: Environment): string[] => [
+  ...args,
+  '--environment',
+  environment ?? 'local'
+]
 
 /** An item number as the CLI takes it: anything else a panel request holds could pass for a flag. */
 function itemId(number: number): string {
@@ -56,10 +62,10 @@ type BotRef = { id: string; name: string; environment: Environment }
  * computer's Orca has no bot by that name.
  */
 async function botRefs(runner: Runner): Promise<BotRef[]> {
-  const { bots } = await cli<{ bots?: { id?: unknown; name?: unknown; server?: { on?: unknown } | null }[] }>(runner, [
-    'bot',
-    'list'
-  ])
+  const { bots } = await cli<{ bots?: { id?: unknown; name?: unknown; server?: { on?: unknown } | null }[] }>(
+    runner,
+    onServer(['bot', 'list'], null)
+  )
   return (bots ?? []).flatMap((bot) =>
     typeof bot.name === 'string'
       ? [
@@ -217,7 +223,7 @@ export async function imageOf(
   read: (path: string) => Promise<Picture | null> = readPicture
 ): Promise<SentImage | null> {
   if (environment) return null
-  const raw = await cli<RawShow>(runner, ['bot', 'item', 'show', itemId(number)])
+  const raw = await cli<RawShow>(runner, onServer(['bot', 'item', 'show', itemId(number)], null))
   const asked = toItemDetail(raw).questionId === questionId ? questionImages(raw) : []
   const image = asked.find((_, place) => place === index)
   const picture = image ? await read(image.path) : null

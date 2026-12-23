@@ -402,7 +402,7 @@ test("a paired server's bots are read on that server, this computer's bots here"
         unreachable: []
       })
     const bot = args[args.indexOf('--bot') + 1]
-    const remote = args.includes('--environment')
+    const remote = args.includes('build-mac')
     // as Orca answers: a server's bot is unknown to the other computer
     if ((bot === 'Reviewer') !== remote) throw new Error(`No bot named ${bot}`)
     return envelope({ items: [{ number: bot === 'Reviewer' ? 76 : 3, status: 'needs_you', title: 'T', createdAt: 1 }] })
@@ -419,8 +419,9 @@ test("a paired server's bots are read on that server, this computer's bots here"
   assert.deepEqual(board.servers, { Reviewer: 'build-mac' })
   const list = calls.find((args) => args.includes('Reviewer'))!
   assert.deepEqual(list.slice(-3), ['--environment', 'build-mac', '--json'])
-  assert.ok(!calls.find((args) => args.includes('Local'))!.includes('--environment'))
-  assert.ok(!calls[0]!.includes('--environment'))
+  // said outright, so an inherited ORCA_ENVIRONMENT sends none of this computer's reads elsewhere
+  assert.deepEqual(calls.find((args) => args.includes('Local'))!.slice(-3), ['--environment', 'local', '--json'])
+  assert.deepEqual(calls[0], ['bot', 'list', '--environment', 'local', '--json'])
 })
 
 test('an item, a chat or a bot of the last read names the server to ask', async () => {
@@ -447,7 +448,7 @@ test('an item, a chat or a bot of the last read names the server to ask', async 
 })
 
 test("an item of a paired server's bot is shown and answered on that server", async () => {
-  const { answerItem, showItem } = await import('./worker')
+  const { answerItem, imageOf, showItem } = await import('./worker')
   const calls: string[][] = []
   const runner = async (args: string[]) => {
     calls.push(args)
@@ -468,10 +469,13 @@ test("an item of a paired server's bot is shown and answered on that server", as
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.equal(send[send.indexOf('--to') + 1], 'bot:Reviewer')
   assert.deepEqual(send.slice(-3), ['--environment', 'build-mac', '--json'])
-  // this computer's bot: no --environment, as before
+  // this computer's bot: this computer's Orca, whatever the worker inherited
   calls.length = 0
   await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }])
-  assert.ok(calls.every((args) => !args.includes('--environment')))
+  await showItem(runner, 3)
+  await imageOf(runner, 3, 'e1', 0)
+  assert.equal(calls.length, 4)
+  assert.ok(calls.every((args) => args.slice(-3).join(' ') === '--environment local --json'))
 })
 
 test("a paired server's chat is found on that server and opened here, a Git worktree by this Orca's id for it", async () => {
