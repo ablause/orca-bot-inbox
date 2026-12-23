@@ -1,11 +1,12 @@
 // The panel: a header that says what waits on you, a strip of bot tiles to filter by, then the
 // items grouped by status. A press unfolds an item; its bot's chat is one more press away.
-import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.mjs'
 import { whenLabel } from '../items'
 import { t } from '../i18n'
 import type { Board, BotItem, FocusRequest, ItemDetail, LinkedPr } from '../protocol'
 import { plainText } from '../detail'
 import { parseInline, parseMarkdown, type Inline } from './markdown'
+import { holdInPlace, Reveal, REVEAL_MS, useTitleUnfold } from './reveal'
 import {
   askOf,
   buildView,
@@ -427,7 +428,7 @@ function Fold({
       <span class="fold-label">${label}</span>
       ${note ? html`<span class="muted tabular">${note}</span>` : null}
     </button>
-    ${open ? html`<div class="fold-body">${children}</div>` : null}
+    <${Reveal} open=${open}><div class="fold-body">${children}</div><//>
   </section>`
 }
 
@@ -583,7 +584,7 @@ function Snooze({
   </span>`
 }
 
-/** The detail's first line after the bot's name: what the bot does with the card now. */
+/** After the bot's name on an unfolded row: what the bot does with the card now. */
 function waitLine(item: BotItem): string {
   const line = t().panel.waitLine
   if (item.status === 'needs_you') return line.needsYou
@@ -596,7 +597,6 @@ const dayLabel = (at: number) => t().dayLabel(at)
 
 function Detail({
   item,
-  room,
   state,
   openNote,
   quick,
@@ -606,8 +606,6 @@ function Detail({
   folds = []
 }: {
   item: BotItem
-  /** The group whose room the item was raised in, by name. */
-  room: string | null
   state: DetailState | undefined
   openNote: string | null
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
@@ -622,7 +620,7 @@ function Detail({
   // "Read more" only when three lines really cut the text, measured once it is drawn
   const clampRef = useRef<HTMLDivElement | null>(null)
   const [clipped, setClipped] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = clampRef.current
     if (element && !explained) setClipped(element.scrollHeight > element.clientHeight + 1)
   })
@@ -727,6 +725,7 @@ function Detail({
       const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
       const target = event.target as HTMLElement
       if (at === null || event.defaultPrevented || event.repeat) return
+      if (rootRef.current?.closest('[inert]')) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
@@ -788,10 +787,6 @@ function Detail({
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
     <section class="decision" aria-label=${asks ? strings.botAsks : strings.itemStands}>
-      <p class="who">
-        <span class=${`dot ${item.status}`}></span
-        ><strong>${room ? strings.inGroup(item.bot, room) : item.bot}</strong> ${waitLine(item)}
-      </p>
       ${
         asks
           ? detail.decisions.map((decision, index) => {
@@ -905,9 +900,11 @@ function Detail({
       detail.explanation
         ? html`<div class=${`explanation${asks ? '' : ' news'}`}>
             ${/* Tab reaching a link past the cut scrolls the text: unfold it rather than hide its start */ null}
-            <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
-              <${Markdown} source=${detail.explanation} />
-            </div>
+            <${Reveal} open=${true}>
+              <div class=${explained ? '' : 'clamp3'} ref=${clampRef} onScroll=${() => setExplained(true)}>
+                <${Markdown} source=${detail.explanation} />
+              </div>
+            <//>
             ${
               explained || clipped
                 ? html`<button class="link" aria-expanded=${explained} onClick=${() => setExplained(!explained)}>
@@ -963,6 +960,10 @@ function Detail({
   </div>`
 }
 
+/** What the replies picked in a card belong to: other questions start over with none picked. */
+const asksKey = (state: DetailState | undefined): string =>
+  state?.status === 'ready' ? JSON.stringify(state.detail.decisions) : ''
+
 function Row({
   item,
   room,
@@ -1014,10 +1015,12 @@ function Row({
   const lead = [...item.prs].sort((a, b) => prSummary(a).rank - prSummary(b).rank)[0]
   const leadSummary = lead ? prSummary(lead) : null
   const strings = t().panel
-  const by = showBot ? (room ? strings.inGroup(item.bot, room) : item.bot) : room
+  const bot = room ? strings.inGroup(item.bot, room) : item.bot
+  const by = showBot || !ask ? bot : room
+  const { title, shown } = useTitleUnfold(expanded)
   return html`<li
     id=${`item-${item.number}`}
-    class=${[expanded ? 'expanded' : triage ? 'triage' : '', selected ? 'selected' : ''].join(' ').trim()}
+    class=${[expanded ? 'expanded' : triage ? 'triage' : '', shown && !expanded ? 'folding' : '', selected ? 'selected' : ''].filter(Boolean).join(' ')}
   >
     <button
       class="item"
@@ -1026,26 +1029,31 @@ function Row({
       title=${`${item.number} ${item.title}${ask ? `\n${ask}` : ''}`}
       onClick=${onToggle}
     >
-      <${Avatar} name=${item.bot} src=${avatar} size=${28} />
-      <span class="text">
-        <span class=${`title ${expanded ? '' : 'clamp1'}`}
-          >${fresh ? html`<span class="fresh" title=${strings.newSince}><span class="visually-hidden">${strings.newPrefix}</span></span>` : null}<span
-            class="number tabular"
-            >${item.number}</span
-          >${item.title}</span
-        >
-        ${
-          !expanded && (by || ask)
-            ? html`<span class="ask clamp1"
-                >${by ? html`<span class="by">${by}</span>` : null}${by && ask ? ' · ' : ''}${ask ?? ''}</span
-              >`
-            : null
-        }
+      <span class="tile">
+        <${Avatar} name=${item.bot} src=${avatar} size=${28} />
+        <span class=${`fresh${fresh ? '' : ' read'}`} title=${fresh ? strings.newSince : undefined}></span>
       </span>
-      <span class="side">
-        <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
+      <span class=${`title${shown ? '' : ' clamp1'}`} ref=${title}
+        >${fresh ? html`<span class="visually-hidden">${strings.newPrefix}</span>` : null}<span class="number tabular"
+          >${item.number}</span
+        >${item.title}</span
+      >
+      <span class="age tabular">${whenLabel(item.createdAt, now)}</span>
+      <span class="sub">
+        ${
+          expanded
+            ? html`<span class="ask clamp1" key="stands"
+                ><span class="by">${by ?? bot}</span
+                ><span class="swap"> ${waitLine(item)} · ${whenLabel(item.createdAt, now)}</span></span
+              >`
+            : html`<span class="ask clamp1" key="asks"
+                >${by ? html`<span class="by">${by}</span>` : null}<span class="swap"
+                  >${by && ask ? ' · ' : ''}${ask ?? ''}</span
+                ></span
+              >`
+        }
         ${(() => {
-          // one chip under the age, so a row is never taller than its two lines of text: the one that
+          // one chip closing the second line, so the title keeps its width folded or not: the one that
           // most needs a look wins, and both stay in its tooltip and in the unfolded card
           const prChip =
             lead && leadSummary && !expanded
@@ -1147,22 +1155,19 @@ function Row({
           </div>`
         : null
     }
-    ${
-      expanded
-        ? html`<${Detail}
-            key=${folds?.seq ?? 0}
-            item=${item}
-            room=${room}
-            state=${detail}
-            openNote=${openNote}
-            quick=${quick}
-            answers=${answers}
-            onAnswer=${onAnswer}
-            onUndo=${onUndo}
-            folds=${folds?.open ?? []}
-          />`
-        : null
-    }
+    <${Reveal} open=${expanded}>
+      <${Detail}
+        key=${`${folds?.seq ?? 0}:${asksKey(detail)}`}
+        item=${item}
+        state=${detail}
+        openNote=${openNote}
+        quick=${quick}
+        answers=${answers}
+        onAnswer=${onAnswer}
+        onUndo=${onUndo}
+        folds=${folds?.open ?? []}
+      />
+    <//>
   </li>`
 }
 
@@ -1271,7 +1276,6 @@ export function App() {
     let retrying = false
     try {
       setBoard(await orca.plugin.request('board.load', undefined, { timeoutMs: 45_000 }))
-      setDetails({})
       setError(null)
     } catch (failure) {
       if (attempt < FIRST_READ_RETRIES) {
@@ -1401,17 +1405,25 @@ export function App() {
 
   async function toggleItem(item: BotItem): Promise<void> {
     if (expanded === item.number) return setExpanded(null)
+    const row = expanded === null ? null : document.getElementById(`item-${item.number}`)
+    if (row) holdInPlace(row)
     markSeen(item)
     setExpanded(item.number)
     setOpenNote(null)
-    if (details[item.number]?.status === 'ready') return
-    setDetails((all) => ({ ...all, [item.number]: { status: 'loading' } }))
+    await loadDetail(item)
+  }
+
+  /** Reads an item's content; what was read before stays on screen until the new one is there. */
+  async function loadDetail(item: BotItem): Promise<void> {
+    const unlessRead = (next: DetailState) =>
+      setDetails((all) => (all[item.number]?.status === 'ready' ? all : { ...all, [item.number]: next }))
+    unlessRead({ status: 'loading' })
     try {
       const detail = await orca.plugin.request('item.show', { number: item.number, bot: item.bot })
       setDetails((all) => ({ ...all, [item.number]: { status: 'ready', detail } }))
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure)
-      setDetails((all) => ({ ...all, [item.number]: { status: 'failed', reason } }))
+      unlessRead({ status: 'failed', reason })
     }
   }
 
@@ -1440,7 +1452,9 @@ export function App() {
   useEffect(() => {
     if (expanded === null || !board) return
     const item = board.items.find((candidate) => candidate.number === expanded)
-    if (!item || isSnoozed(item, board.loadedAt)) return
+    if (!item) return
+    void loadDetail(item)
+    if (isSnoozed(item, board.loadedAt)) return
     setOpen((list) => (list.includes(item.status) ? list : [...list, item.status]))
   }, [board])
 
@@ -1478,7 +1492,7 @@ export function App() {
       return
     }
     if (expanded !== item.number) void toggleItem(item)
-    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), 100)
+    setTimeout(() => document.getElementById(`item-${item.number}`)?.scrollIntoView({ block: 'start' }), REVEAL_MS)
   }, [focus, board])
 
   useEffect(() => {

@@ -1,6 +1,8 @@
 // Orca's own sidebar look (its theme tokens, 12 px text, 11 and 10 px metadata, rounded mascot
 // tiles as in its Bots list) with Linear's inbox rows: status ring, number and title, the ask in
 // grey, the age at the right. Fallbacks only show before Orca's tokens arrive.
+import { EASING, REVEAL_MS } from './reveal'
+
 export const STYLES = `
 :root {
   --surface: var(--orca-card, #171717);
@@ -85,17 +87,23 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 .rows { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 
 /* a row: mascot tile, then number, title and ask, then age and deadline */
-.item { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(62px, max-content); gap: 10px; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+.item { display: grid; grid-template-columns: 28px minmax(0, 1fr) 62px; column-gap: 10px; align-content: start; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer; }
+.rows > li, .item { transition: background-color .15s; }
+/* unfolding never restyles the row: the title keeps its size and width, and only gains the lines it was missing */
+.tile { position: relative; grid-row: 1 / 3; align-self: start; }
 .item:hover { background: var(--hover); }
 .item.copied { background: color-mix(in srgb, var(--success) 14%, transparent); }
-.item .text, .item .title:not(.clamp1), .item .ask:not(.clamp1) { display: block; }
+.item .title:not(.clamp1) { display: block; overflow: hidden; }
 .item .title { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.35; }
 .item .number { color: var(--muted-fg); font-weight: 400; margin-right: 5px; }
-.item .ask { margin: 2px 0 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
+.item .sub { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; margin-top: 2px; }
+.item .ask { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
+li.expanded .swap, li.folding .swap { animation: appear .18s ease-out; }
+@keyframes appear { from { opacity: 0; } }
 .item .by { color: var(--fg); opacity: .8; }
-.item .side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding-top: 1px; }
-.item .age { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
-.chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.item .age { justify-self: end; padding-top: 1px; font-size: 11px; color: var(--muted-fg); white-space: nowrap; transition: opacity .15s; }
+li.expanded .item .age { opacity: 0; }
+.chip { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .chip.overdue { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
 .chip.danger { border-color: transparent; background: color-mix(in srgb, var(--destructive) 22%, transparent); color: var(--destructive); }
 .chip.success { border-color: transparent; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--fg); }
@@ -111,14 +119,8 @@ main { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 12px;
 /* an unfolded item: what is asked first, then why, then the folded description and history */
 li.expanded { border-radius: 8px; background: color-mix(in srgb, var(--muted) 55%, transparent); }
 li.expanded .item:hover { background: transparent; }
-li.expanded .item .title { font-size: 13px; font-weight: 600; }
 .detail { display: flex; flex-direction: column; gap: 10px; max-width: calc(62ch + 54px); padding: 0 10px 12px 44px; }
 .decision { display: flex; flex-direction: column; gap: 10px; }
-.who { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-fg); }
-.who strong { color: var(--fg); font-weight: 600; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--waiting); flex: none; }
-.dot.needs_you { background: var(--needs); }
-.dot.in_progress { background: var(--progress); }
 .ask-block { display: flex; flex-direction: column; gap: 6px; }
 .q { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .q.waits { font-size: 13px; font-weight: 500; }
@@ -225,25 +227,31 @@ li.expanded .item:focus-visible { outline-offset: -2px; border-radius: 8px 8px 0
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .note { margin: 0; font-size: 11px; }
 .note.error { color: var(--destructive); }
-.skeleton.small { height: 34px; margin: 0; }
-.fresh { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--fresh); vertical-align: 1px; }
+/* most reads take a few frames: the placeholder only shows for one that lasts */
+.skeleton.small { height: 34px; margin: 0; animation: shimmer 1.4s linear infinite, appear .15s .25s backwards; }
+.fresh { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--fresh); box-shadow: 0 0 0 2px var(--surface); transition: opacity .15s; }
+.fresh.read { opacity: 0; }
+/* what unfolds follows the height of its content; clip, not hidden, so focus never scrolls it */
+.reveal { height: 0; overflow: clip; transition: height ${REVEAL_MS}ms ${EASING}; }
+.reveal.still { transition: none; }
+.reveal .reveal { overflow-clip-margin: 4px; }
+.reveal-inner { display: flow-root; }
 .fresh-count { color: var(--fresh); font-weight: 600; }
 .rows > li { position: relative; }
 li.triage { border-radius: 8px; }
 /* hover actions sit over the end of the row, as in Gmail or Linear: the row never changes height */
 /* hover actions take the trailing column's place, never the title's: the title always stops before it (Primer's trailing actions) */
-/* an unfolded card's own actions sit in its corner, beside its age, where the folded row shows them on hover */
-.cardbar { position: absolute; top: 5px; right: 6px; display: flex; align-items: center; gap: 2px; }
-li.expanded .item .side { margin-right: 56px; }
+/* an unfolded card's own actions stand exactly where the folded row shows its own on hover */
+.cardbar { position: absolute; top: 5px; right: 6px; width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
 .icon-button.on { color: var(--fg); }
 .icon-button.static { cursor: default; }
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
-.quickbar { position: absolute; top: 6px; right: 6px; width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
+.quickbar { position: absolute; top: 5px; right: 6px; width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
 li.triage:hover .quickbar, li.triage:focus-within .quickbar, li.triage.selected .quickbar, .quickbar.active { opacity: 1; pointer-events: auto; }
 li.triage:hover .item, li.triage:focus-within .item, li.triage.selected .item { background: var(--hover-solid); }
 li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
-.icon-button.small { width: 26px; height: 24px; }
+.icon-button.small { width: 26px; height: 22px; }
 .icon-button.send { position: relative; color: var(--fg); }
 /* the reply the check sends, said before the press: shown at once, unlike the browser's own tooltip */
 .icon-button.send::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; max-width: 260px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); color: var(--fg); font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.3); opacity: 0; pointer-events: none; transition: opacity .08s; }
@@ -252,7 +260,7 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
 .announce:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .quickbar { transition-duration: 0s; } }
+@media (prefers-reduced-motion: reduce) { .quickbar, .reveal { transition-duration: 0s; } .swap { animation: none !important; } }
 .go { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .go-tag { font-weight: 500; opacity: .65; font-size: 10.5px; }
 .lnk { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
