@@ -15,7 +15,9 @@ export type Block =
 
 // a link's text may hold [brackets] and its address (parentheses), one level deep each
 const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\(((?:[^()]|\([^()]*\))+)\)/
-const BARE_URL = /https?:\/\/[^\s<>"`]+/
+// a bare address also ends at a table pipe, a dash or quote of the prose, and Korean, Chinese or Japanese text
+const BARE_URL =
+  /https?:\/\/[^\s<>"`|\u2013\u2014\u2018-\u201f«»\u1100-\u11ff\u3000-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/
 const INLINE = new RegExp(
   `(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|(__[^_]+__)|(\\*[^*\\s][^*]*\\*)|(${LINK.source})|(${BARE_URL.source})`,
   'gi'
@@ -64,6 +66,9 @@ export function parseInline(text: string): Inline[] {
     else if (match[5]) link(keepMarksAttached(plainText(match[6]!)), webAddress(match[7]!))
     else {
       token = trimAddress(token)
+      // underscores that open right before the address are emphasis, so the ones closing it are too
+      const marks = /_+$/.exec(text.slice(0, match.index))?.[0]
+      if (marks && token.endsWith(marks)) token = trimAddress(token.slice(0, -marks.length))
       link(token, webAddress(token))
     }
     at = match.index! + token.length

@@ -188,8 +188,10 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .web { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: .25em; border-radius: 2px; cursor: pointer; }
 .web :is(code, strong) { color: inherit; }
 .web:hover { text-decoration-color: currentColor; }
-.web-note { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--fg); font-size: 11px; box-shadow: 0 4px 12px #0004; }
-.web-note:empty { display: none; }
+.web-note { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--fg); font-size: 11px; box-shadow: 0 4px 12px #0004; pointer-events: none; }
+/* unseen but still rendered: a screen reader only announces text put in a status it already knows */
+.web-note:empty { opacity: 0; }
+main:has(.web-note:not(:empty)) { padding-bottom: 64px; }
 .web:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* Markdown at a reading measure: short lines, real lists, code set apart */

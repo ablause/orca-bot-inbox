@@ -94,6 +94,23 @@ test('links: a bare address opens without the punctuation around it, also on a c
     links('[voir https://x.dev/i?f[state]=open&q=a:*&p=2] **https://x.dev/b**').map(([text]) => text),
     ['https://x.dev/i?f[state]=open&q=a:*&p=2', 'https://x.dev/b']
   )
+  for (const [text, href] of [
+    ['https://x.dev/a를 확인하세요', 'https://x.dev/a'],
+    ['링크(https://x.dev/a)를 보세요', 'https://x.dev/a'],
+    ['https://x.dev/a。次', 'https://x.dev/a'],
+    ['https://x.dev/a—voir', 'https://x.dev/a'],
+    ['«https://x.dev/a»', 'https://x.dev/a'],
+    ['|https://x.dev/a|open|', 'https://x.dev/a'],
+    ['_https://x.dev/a_.', 'https://x.dev/a'],
+    ['see __https://x.dev/a_b__', 'https://x.dev/a_b'],
+    ['https://x.dev/a_', 'https://x.dev/a_'],
+    ['https://x.dev/été', 'https://x.dev/%C3%A9t%C3%A9']
+  ])
+    assert.deepEqual(
+      links(text!).map(([, address]) => address),
+      [href],
+      text
+    )
   assert.deepEqual(parseMarkdown('- un\n  https://x.dev/a')[0], {
     kind: 'list',
     ordered: false,
