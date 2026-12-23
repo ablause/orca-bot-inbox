@@ -25,6 +25,8 @@ export type Picture = ImageSize & { type: 'image/png' | 'image/jpeg'; data: Buff
 export const attachmentsFolder = (): string => join(orcaUserData(), 'agent-session-attachments')
 
 function pngSize(data: Buffer): ImageSize {
+  // Apple's own PNG puts another chunk first: its bytes would be read as the size, and sips finds the real one
+  if (data.toString('latin1', 12, 16) !== 'IHDR') throw new Error('no size at the start of this PNG')
   return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
 }
 

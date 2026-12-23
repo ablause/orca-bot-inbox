@@ -9,6 +9,7 @@ import { MAX_IMAGE_BYTES, MAX_SOURCE_BYTES, pictureSize, readPicture } from './i
 function png(width: number, height: number, bytes = 64): Buffer {
   const data = Buffer.alloc(bytes)
   data.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  data.write('IHDR', 12, 'latin1')
   data.writeUInt32BE(width, 16)
   data.writeUInt32BE(height, 20)
   return data
@@ -108,6 +109,10 @@ test('refuses what is too large, of another kind, cut short, or gone, before it 
     await refused('cut.png', png(10, 10).subarray(0, 12))
     await refused('cut.jpg', jpeg(10, 10, 1).subarray(0, 20))
     await refused('no-size.png', png(0, 10))
+    // Apple's own PNG, whose first chunk is not the size
+    const apple = png(10, 10)
+    apple.write('CgBI', 12, 'latin1')
+    await refused('apple.png', apple)
     // markers a decoder skips without a length, which would hide the real frame behind a small one
     const [start, rest] = [jpeg(10, 10, 1).subarray(0, 2), jpeg(10, 10, 1).subarray(2)]
     for (const marker of [0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda])
