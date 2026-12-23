@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { ImageSize } from '../protocol.ts'
 import { run } from './exec.ts'
-import { orcaUserData } from './groups.ts'
+import { orcaUserData } from './user-data.ts'
 
 /** 768 KiB once in base64, as for a mascot: room is left under Orca's 1 MiB cap on a panel message. */
 export const MAX_IMAGE_BYTES = 576 * 1024

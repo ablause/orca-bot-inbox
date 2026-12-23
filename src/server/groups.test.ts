@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { orcaUserData, storedGroups, toStoredGroup } from './groups'
+import { storedGroups, toStoredGroup } from './groups'
 
 const record = (fields: Record<string, unknown>) =>
   JSON.stringify({
@@ -50,10 +50,4 @@ test('a read that fails is thrown, so the worker can keep the groups it had', as
     }),
     /locked/
   )
-})
-
-test("finds Orca's data folder on each platform, or where Orca says it is", () => {
-  assert.equal(orcaUserData('darwin', {}, '/Users/me'), '/Users/me/Library/Application Support/Orca')
-  assert.equal(orcaUserData('linux', {}, '/home/me'), '/home/me/.config/Orca')
-  assert.equal(orcaUserData('linux', { ORCA_USER_DATA_PATH: '/data/orca' }, '/home/me'), '/data/orca')
 })
