@@ -218,6 +218,8 @@ const en = {
     quickSent: (reply: string, bot: string, number: number, group: string) =>
       `"${reply}" sent to ${bot}. Item ${number} moves to ${group}.`,
     chatNotOpened: 'The chat could not be opened',
+    linkCancelled: 'Not opened. When Orca asks, choose Open; tick Always allow so it stops asking for this site.',
+    linkNotOpened: 'Not opened: Orca could not ask you to confirm.',
     refresh: 'Refresh',
     readFailed: 'The items could not be read.',
     reading: 'Reading the items…',
@@ -414,6 +416,9 @@ const fr: Strings = {
     snoozeTomorrow: 'Reporter à demain, 9 h',
     quickSent: (reply, bot, number, group) => `« ${reply} » envoyé à ${bot}. La carte ${number} passe ${group}.`,
     chatNotOpened: "Le chat n'a pas pu être ouvert",
+    linkCancelled:
+      "Lien non ouvert. Quand Orca pose la question, choisis Ouvrir ; coche Toujours autoriser pour qu'il ne la pose plus pour ce site.",
+    linkNotOpened: "Lien non ouvert : Orca n'a pas pu te demander ton accord.",
     refresh: 'Rafraîchir',
     readFailed: "Les cartes n'ont pas pu être lues.",
     reading: 'Lecture des cartes…',
@@ -603,6 +608,9 @@ const ko: Strings = {
     quickSent: (reply, bot, number, group) =>
       `${bot}에게 「${reply}」 답변을 보냈습니다. ${number}번 항목이 「${group}」 상태로 이동합니다.`,
     chatNotOpened: '채팅을 열지 못했습니다.',
+    linkCancelled:
+      '링크를 열지 않았습니다. Orca가 물으면 열기를 선택하세요. 항상 허용을 선택하면 이 사이트는 더 이상 묻지 않습니다.',
+    linkNotOpened: '링크를 열지 못했습니다. Orca가 확인을 요청할 수 없었습니다.',
     refresh: '새로 고침',
     readFailed: '항목을 읽지 못했습니다.',
     reading: '항목을 읽는 중…',
