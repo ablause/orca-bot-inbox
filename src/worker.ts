@@ -6,7 +6,7 @@ import { isSnoozed, toBotItem } from './items.ts'
 import { questionImages, toItemDetail, type RawShow } from './detail.ts'
 import { resolveLanguage, setLanguage, t } from './i18n.ts'
 import type { Board, BotGroup, BotItem, ImageSize, ItemDetail, SentImage } from './protocol.ts'
-import { botAvatars } from './server/avatars.ts'
+import { botAvatars, mascotOf } from './server/avatars.ts'
 import { run } from './server/exec.ts'
 import { storedGroups, type StoredGroup } from './server/groups.ts'
 import { pictureSize, readPicture, type Picture } from './server/images.ts'
@@ -53,7 +53,8 @@ function itemId(number: number): string {
   return String(number)
 }
 
-type BotRef = { id: string; name: string; environment: Environment }
+/** `mascot` is absent for a bot without one, and for every bot on an Orca whose list does not name it. */
+type BotRef = { id: string; name: string; environment: Environment; mascot?: string }
 
 /**
  * Every bot `orca bot list` names, with its id and the server it lives on: groups name their
@@ -62,21 +63,27 @@ type BotRef = { id: string; name: string; environment: Environment }
  * computer's Orca has no bot by that name.
  */
 async function botRefs(runner: Runner): Promise<BotRef[]> {
-  const { bots } = await cli<{ bots?: { id?: unknown; name?: unknown; server?: { on?: unknown } | null }[] }>(
-    runner,
-    onServer(['bot', 'list'], null)
-  )
+  const { bots } = await cli<{
+    bots?: { id?: unknown; name?: unknown; avatar?: unknown; server?: { on?: unknown } | null }[]
+  }>(runner, onServer(['bot', 'list'], null))
   return (bots ?? []).flatMap((bot) =>
     typeof bot.name === 'string'
       ? [
           {
             id: typeof bot.id === 'string' ? bot.id : bot.name,
             name: bot.name,
-            environment: typeof bot.server?.on === 'string' && bot.server.on ? bot.server.on : null
+            environment: typeof bot.server?.on === 'string' && bot.server.on ? bot.server.on : null,
+            mascot: mascotOf(bot.avatar)
           }
         ]
       : []
   )
+}
+
+/** The mascot ids of the paired servers' bots by name; a name this computer also has stays its own bot's. */
+export function pairedMascots(bots: readonly BotRef[]): Map<string, string> {
+  const here = new Set(bots.filter((bot) => bot.environment === null).map((bot) => bot.name))
+  return new Map(bots.flatMap(({ name, mascot }) => (mascot && !here.has(name) ? [[name, mascot] as const] : [])))
 }
 
 /** The groups as the panel shows them: members by name, a group with no bot left out. */
@@ -129,9 +136,11 @@ async function openItems(
 
 export async function loadBoard(
   runner: Runner = orcaCli,
-  groups: () => Promise<StoredGroup[]> = storedGroups
+  groups: () => Promise<StoredGroup[]> = storedGroups,
+  onBots: (bots: readonly BotRef[]) => void = () => undefined
 ): Promise<Board> {
   const bots = await botRefs(runner)
+  onBots(bots)
   const byId = new Map(bots.map((bot) => [bot.id, bot.name] as const))
   const items: BotItem[] = []
   const failures: Board['failures'] = []
@@ -474,6 +483,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let inFlight: Promise<Board> | null = null
   // as the last read found them: where a group's room opens is never sent to the panel
   let groups: StoredGroup[] = []
+  // as the last read named them: the panel asks for each bot's picture after the board
+  let mascots = new Map<string, string>()
 
   async function answered(): Promise<Answered> {
     const stored = await orca.storage.get(ANSWERS_KEY).catch(() => null)
@@ -509,11 +520,14 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function read(): Promise<Board> {
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
-    inFlight ??= loadBoard(orcaCli, () =>
-      storedGroups().then(
-        (found) => (groups = found),
-        () => groups
-      )
+    inFlight ??= loadBoard(
+      orcaCli,
+      () =>
+        storedGroups().then(
+          (found) => (groups = found),
+          () => groups
+        ),
+      (bots) => (mascots = pairedMascots(bots))
     )
       .then(publish)
       .finally(() => {
@@ -583,7 +597,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.storage.set(SNOOZES_KEY, kept)
     return latestRead ? publish(latestRead) : read()
   })
-  orca.panels.handle('bot.avatar', async ({ bot }) => ({ src: await avatarOf(bot) }))
+  orca.panels.handle('bot.avatar', async ({ bot }) => ({
+    src: await avatarOf(bot, (names) => botAvatars(names, undefined, undefined, mascots))
+  }))
   orca.panels.handle('item.show', async ({ number, ...at }) => showItem(orcaCli, number, serverOf(at)))
   orca.panels.handle('item.image', async ({ number, questionId, index, ...at }) => ({
     // refused rather than failed: the panel asks again only when the worker itself went away
