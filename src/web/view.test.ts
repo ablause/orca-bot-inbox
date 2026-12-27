@@ -5,6 +5,7 @@ import {
   buildView,
   DEFAULT_OPEN,
   fittedSize,
+  focusedItem,
   moreLabel,
   NEEDS_YOU_CAP,
   prSummary,
@@ -254,4 +255,14 @@ test('a question shows its images, folds past six, and counts those left to the 
 test('a lone image keeps its own size, or its proportions under the height limit', () => {
   assert.deepEqual(fittedSize({ width: 200, height: 100 }), { width: 200, height: 100 })
   assert.deepEqual(fittedSize({ width: 1090, height: 2180 }), { width: 109, height: 218 })
+})
+
+test("a request to show an item finds the one of its computer, and this computer's when it names none", () => {
+  const paired = item({ number: 7, server: 'build-mac' })
+  const here = item({ number: 7 })
+  assert.equal(focusedItem([paired, here], { number: 7, server: 'build-mac' }), paired)
+  assert.equal(focusedItem([paired, here], { number: 7, server: null }), here)
+  assert.equal(focusedItem([paired, here], { number: 7 }), here)
+  assert.equal(focusedItem([paired], { number: 7 }), paired)
+  assert.equal(focusedItem([paired], { number: 7, server: null }), undefined)
 })

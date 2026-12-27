@@ -7,6 +7,26 @@ export const STATUSES: readonly ItemStatus[] = ['needs_you', 'in_progress', 'wai
 
 const OPEN = new Set<string>(STATUSES)
 
+/**
+ * What names one item: each computer numbers its items on its own, so the number alone can name two.
+ * An item of this computer has no server: its key starts with the colon.
+ */
+export const itemKey = ({ server, number }: Pick<BotItem, 'server' | 'number'>): string => `${server ?? ''}:${number}`
+
+/**
+ * A record the plugin stored by item. Up to 0.4.0 its keys were bare numbers, which do not say the
+ * computer: they are read as this computer's, and take the new form when the record is next written.
+ */
+export function storedByItem<Value>(stored: unknown): Record<string, Value> {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, Value>).map(([key, value]) => [
+      /^\d+$/.test(key) ? itemKey({ server: null, number: Number(key) }) : key,
+      value
+    ])
+  )
+}
+
 /** Set aside and not back yet: out of what waits on you until its day comes. */
 export const isSnoozed = (item: BotItem, now: number) => item.snoozedUntil !== null && item.snoozedUntil > now
 

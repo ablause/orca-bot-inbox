@@ -56,8 +56,11 @@ export type Deadline = {
   overdue: boolean
 }
 
-/** One item to unfold, optionally with its description or history folds open. */
-export type FocusRequest = { number: number; open?: ('detail' | 'history')[]; unfold?: boolean }
+/**
+ * One item to unfold, optionally with its description or history folds open. Without a server, the
+ * number is this computer's item, else the first one a paired server has.
+ */
+export type FocusRequest = { number: number; server?: string | null; open?: ('detail' | 'history')[]; unfold?: boolean }
 
 /** An image's size in pixels, as a browser draws it. */
 export type ImageSize = { width: number; height: number }
@@ -95,8 +98,8 @@ export type Board = {
   loadedAt: number
   /** The bot groups on this computer, in the sidebar's order. */
   groups: BotGroup[]
-  /** Items this panel set aside, which it can bring back; one set aside in Orca is only shown. */
-  snoozedHere: number[]
+  /** Items this panel set aside, by key, which it can bring back; one set aside in Orca is only shown. */
+  snoozedHere: string[]
 }
 
 declare module 'orca' {
@@ -132,7 +135,10 @@ declare module 'orca' {
       output: { sent: boolean; reason?: string }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
-    'item.snooze': { input: { number: number; until: number | null }; output: Board }
+    'item.snooze': {
+      input: { number: number; bot: string; server: string | null; until: number | null }
+      output: Board
+    }
   }
   interface PluginPanelEvents {
     'item.focus': FocusRequest

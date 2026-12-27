@@ -125,12 +125,12 @@ test("a snooze kept here holds until its date and wins over Orca's earlier one; 
     snoozedHere: [],
     items: [item({ number: 1 }), item({ number: 2, snoozedUntil: NOW + DAY }), item({ number: 3 })]
   }
-  const snoozed = withSnoozes(board, { '1': NOW + 2 * DAY, '2': NOW + 3 * DAY, '3': NOW - 1 }, NOW)
+  const snoozed = withSnoozes(board, { ':1': NOW + 2 * DAY, ':2': NOW + 3 * DAY, ':3': NOW - 1 }, NOW)
   assert.deepEqual(
     snoozed.items.map((row) => row.snoozedUntil),
     [NOW + 2 * DAY, NOW + 3 * DAY, null]
   )
-  assert.deepEqual(snoozed.snoozedHere, [1, 2])
+  assert.deepEqual(snoozed.snoozedHere, [':1', ':2'])
   assert.deepEqual(
     waitingOnYou(snoozed, NOW).map((row) => row.number),
     [3]
@@ -147,7 +147,7 @@ test('the first read notifies nothing; later, one arrival names its bot and seve
   const a = item({ number: 1, bot: 'Cofounder', title: 'Choisir' })
   const b = item({ number: 2, bot: 'Release Manager' })
   assert.deepEqual(arrivals(null, [a]), [])
-  assert.deepEqual(arrivals(new Map([[1, 'Cofounder']]), [a, b]), [b])
+  assert.deepEqual(arrivals(new Map([[':1', 'Cofounder']]), [a, b]), [b])
   assert.deepEqual(notificationOf([a]), { title: 'Cofounder a besoin de toi', body: '1 Choisir' })
   assert.deepEqual(notificationOf([a, b]), {
     title: "2 nouvelles cartes t'attendent",
@@ -168,14 +168,18 @@ test('an unreadable bot keeps its items known, so its answer is no flood, and th
   const b = item({ number: 2, bot: 'Broken' })
   const known = nextKnown(
     new Map([
-      [1, 'Cofounder'],
-      [2, 'Broken']
+      [':1', 'Cofounder'],
+      [':2', 'Broken']
     ]),
     [a],
     ['Broken']
   )
-  assert.deepEqual([...known.keys()], [1, 2])
+  assert.deepEqual([...known.keys()], [':1', ':2'])
   assert.deepEqual(arrivals(known, [a, b]), [])
+  // a paired server's item of the same number is another item, and news
+  const paired = item({ number: 1, bot: 'Reviewer', server: 'build-mac' })
+  assert.deepEqual(arrivals(known, [a, b, paired]), [paired])
+  assert.deepEqual([...nextKnown(known, [a, paired], []).keys()], [':1', 'build-mac:1'])
   assert.deepEqual(attentionLine([a], ['Broken']), {
     text: 'Bots 1+',
     tone: 'warning',
@@ -263,7 +267,7 @@ test('an answered card waits on its bot until the bot asks something else or mov
       item({ number: 3, questionId: 'e3' })
     ]
   }
-  const shown = withAnswers(board, { '1': { question: 'e1', at }, '2': { question: 'e2', at } })
+  const shown = withAnswers(board, { ':1': { question: 'e1', at }, ':2': { question: 'e2', at } })
   assert.deepEqual(
     shown.items.map((row) => [row.number, row.status, row.answeredAt]),
     [
@@ -351,7 +355,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
         snoozedHere: [],
         items: [item({ number: 1, bot: '매니저', questionId: 'e1' })]
       },
-      { '1': { question: 'e1', at: NOW - 60_000 } }
+      { ':1': { question: 'e1', at: NOW - 60_000 } }
     )
     assert.match(waitingBoard.items[0]!.waitsOn!, /^매니저의 내 답변 확인 \(.+ 전송\)$/)
     assert.match(
