@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
+  itemKey,
   linkedPrs,
   ageLabel,
   whenLabel,
@@ -8,6 +9,7 @@ import {
   dateMention,
   deadlineOf,
   shorten,
+  storedByItem,
   groupItems,
   needsYou,
   toBotItem
@@ -323,4 +325,14 @@ test('a row counts the images of its question, whatever the CLI sends, and nothi
   assert.equal(row({ text: 'Laquelle ?' })?.images, 0)
   assert.equal(row({ text: 'Laquelle ?', images: 'none' })?.images, 0)
   assert.equal(row(null)?.images, 0)
+})
+
+test("an item is named by its computer and its number, and a number stored alone is this computer's", () => {
+  assert.equal(itemKey(item({ number: 7 })), ':7')
+  assert.equal(itemKey(item({ number: 7, server: 'build-mac' })), 'build-mac:7')
+  // a server named with digits is not taken for a number stored alone
+  assert.deepEqual(storedByItem({ '7': 'a', '12:7': 'b' }), { ':7': 'a', '12:7': 'b' })
+  // written back under the same number, the new form is read as it is
+  assert.deepEqual(storedByItem(storedByItem({ '7': 'a' })), { ':7': 'a' })
+  for (const nothing of [null, undefined, 'x', [1]]) assert.deepEqual(storedByItem(nothing), {})
 })

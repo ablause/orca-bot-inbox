@@ -3,12 +3,18 @@ import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenL
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, ImageSize, ItemDetail, ItemStatus, LinkedPr } from '../protocol'
+import type { Board, BotItem, FocusRequest, ImageSize, ItemDetail, ItemStatus, LinkedPr } from '../protocol'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
 export const ROW_CAP = 6
 export const NEEDS_YOU_CAP = 10
 export const DEFAULT_OPEN: GroupKey[] = ['needs_you', 'in_progress']
+
+/** The item a request to show one names, if it is still open. */
+export function focusedItem(items: readonly BotItem[], { number, server }: FocusRequest): BotItem | undefined {
+  const numbered = items.filter((item) => item.number === number)
+  return numbered.find((item) => item.server === (server ?? null)) ?? (server === undefined ? numbered[0] : undefined)
+}
 
 /** A status group, or the items set aside until a later day, whatever their status. */
 export type GroupKey = ItemStatus | 'snoozed'

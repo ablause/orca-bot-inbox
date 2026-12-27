@@ -1,12 +1,22 @@
 // Which computer the worker sends to, seen from a panel's request down to the commands it runs: a
 // stand-in `orca` CLI plays two computers whose bots each have an item 7.
-import { afterEach, assert, beforeEach, mountWorker, test, type TestWorker } from 'orca/testing'
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  mockHost,
+  mountWorker,
+  test,
+  type MockHost,
+  type TestWorker
+} from 'orca/testing'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as worker from './worker'
 import { inLanguage } from './test-fixtures'
 import { setLanguage, type Language } from './i18n'
+import type { Board } from './protocol'
 
 const home = mkdtempSync(join(tmpdir(), 'bot-inbox-'))
 process.on('exit', () => rmSync(home, { recursive: true, force: true }))
@@ -37,7 +47,8 @@ printf '%s' "$*" | tr '\\n' ' ' >> log
 echo >> log
 case "$*" in
   "bot list "*) cat list.json 2>/dev/null || { echo 'Orca is not answering' >&2; exit 1; } ;;
-  "bot item list "*) echo '{"ok":true,"result":{"items":[]}}' ;;
+  "bot item list "*"--environment build-mac "*) cat mac-items.json 2>/dev/null || echo '{"ok":true,"result":{"items":[]}}' ;;
+  "bot item list "*) cat here-items.json 2>/dev/null || echo '{"ok":true,"result":{"items":[]}}' ;;
   "bot item show "*"--environment build-mac "*) cat mac.json 2>/dev/null || { echo 'build-mac is not reachable' >&2; exit 1; } ;;
   "bot item show "*) cat here.json ;;
   *) echo '{"ok":true,"result":{}}' ;;
@@ -53,6 +64,27 @@ const listBots = (...bots: object[]) =>
 const listFails = () => rmSync(file('list.json'), { force: true })
 const serverAway = () => rmSync(file('mac.json'), { force: true })
 const serverBack = () => writeFileSync(file('mac.json'), shown('Reviewer'))
+/** What `bot item list` gives for one computer's bot: its item 7 when it has one. */
+const listItems = (name: 'here' | 'mac', questionId: string | null) =>
+  writeFileSync(
+    file(`${name}-items.json`),
+    JSON.stringify({
+      ok: true,
+      result: {
+        items: questionId
+          ? [
+              {
+                number: 7,
+                status: 'needs_you',
+                title: 'T',
+                createdAt: 1,
+                question: { eventId: questionId, text: 'Ship it?' }
+              }
+            ]
+          : []
+      }
+    })
+  )
 const commands = () => readFileSync(file('log'), 'utf8').split('\n').filter(Boolean)
 const sends = () => commands().filter((line) => line.startsWith('orchestration send'))
 const forget = () => writeFileSync(file('log'), '')
@@ -62,6 +94,8 @@ const timers = { setInterval: globalThis.setInterval, setTimeout: globalThis.set
 beforeEach(() => {
   forget()
   serverBack()
+  listItems('here', null)
+  listItems('mac', null)
   globalThis.setInterval = ((...args: Parameters<typeof setInterval>) =>
     timers.setInterval(...args).unref()) as typeof setInterval
   globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) =>
@@ -70,8 +104,8 @@ beforeEach(() => {
 afterEach(() => void Object.assign(globalThis, timers))
 
 /** A worker that has just started, once its first read of the bots is over. */
-async function started(): Promise<TestWorker> {
-  const mounted = await mountWorker(worker)
+async function started(host?: MockHost): Promise<TestWorker> {
+  const mounted = await mountWorker(worker, { host })
   await mounted.request('board.load').catch(() => undefined)
   setLanguage('fr')
   forget()
@@ -142,7 +176,63 @@ test('a request that does not say which computer it is about runs no command', a
   assert.match((await refusal(mounted, unsaid)) ?? '', /sur quel ordinateur se trouve Reviewer/)
   await assert.rejects(mounted.request('item.show', { ...unsaid, number: 7 }), /Reviewer/)
   await assert.rejects(mounted.request('item.image', { ...unsaid, number: 7, questionId: 'e-Local', index: 0 }))
+  await assert.rejects(mounted.request('item.snooze', { ...unsaid, number: 7, until: null }), /Reviewer/)
   await assert.rejects(mounted.request('chat.open', { ...unsaid, chatId: 'chat-7' }), /Reviewer/)
   assert.deepEqual(commands(), [])
   assert.equal((await mounted.request('item.show', { ...PAIRED_ITEM, number: 7 })).questionId, 'e-Reviewer')
+})
+
+const LOCAL_ITEM: Asked = { bot: 'Local', server: null }
+/** Two computers whose bots each wait on you for their own item 7. */
+function bothWait(): void {
+  listBots(LOCAL, PAIRED)
+  listItems('here', 'e-Local')
+  listItems('mac', 'e-Reviewer')
+}
+/** What each bot's item 7 shows: set aside, answered, or waiting on you. */
+const states = (board: Board) =>
+  Object.fromEntries(
+    board.items.map((one) => [one.bot, one.snoozedUntil ? 'snoozed' : one.answeredAt ? 'answered' : 'waits on you'])
+  )
+const LATER = Date.now() + 86_400_000
+
+test("setting one computer's item aside, or bringing it back, leaves the other's of the same number alone", async () => {
+  bothWait()
+  const mounted = await started()
+  const snooze = (asked: Asked, until: number | null) =>
+    mounted.request('item.snooze', { ...asked, number: 7, until }).then(states)
+  assert.deepEqual(await snooze(PAIRED_ITEM, LATER), { Local: 'waits on you', Reviewer: 'snoozed' })
+  assert.deepEqual(await snooze(LOCAL_ITEM, LATER), { Local: 'snoozed', Reviewer: 'snoozed' })
+  assert.deepEqual(await snooze(PAIRED_ITEM, null), { Local: 'snoozed', Reviewer: 'waits on you' })
+})
+
+test("an answer to one computer's item leaves the record of the other's of the same number", async () => {
+  bothWait()
+  const mounted = await started()
+  assert.equal(await refusal(mounted, PAIRED_ITEM), null)
+  assert.deepEqual(states(await mounted.request('board.load')), { Local: 'waits on you', Reviewer: 'answered' })
+  assert.equal(await refusal(mounted, LOCAL_ITEM), null)
+  assert.deepEqual(states(await mounted.request('board.load')), { Local: 'answered', Reviewer: 'answered' })
+  assert.match((await refusal(mounted, PAIRED_ITEM)) ?? '', /Reviewer/)
+  assert.equal(sends().length, 2)
+})
+
+test("what 0.4.0 stored by number alone still holds, for this computer's items, and is written back by computer", async () => {
+  bothWait()
+  const host = mockHost({
+    storage: {
+      snoozes: { '7': LATER, '8': 1 },
+      answers: { '7': { question: 'e-Local', at: 5 }, '9': { question: 'x', at: 5 } }
+    }
+  })
+  const mounted = await started(host)
+  assert.deepEqual(states(await mounted.request('board.load')), { Local: 'snoozed', Reviewer: 'waits on you' })
+  await mounted.request('item.snooze', { ...PAIRED_ITEM, number: 7, until: LATER })
+  assert.deepEqual(host.data().storage.snoozes, { ':7': LATER, 'build-mac:7': LATER })
+  // the answer kept from before holds too, once the item is back
+  const back = await mounted.request('item.snooze', { ...LOCAL_ITEM, number: 7, until: null })
+  assert.deepEqual(states(back), { Local: 'answered', Reviewer: 'snoozed' })
+  assert.deepEqual(host.data().storage.snoozes, { 'build-mac:7': LATER })
+  assert.equal(await refusal(mounted, PAIRED_ITEM), null)
+  assert.deepEqual(Object.keys(host.data().storage.answers as object), [':7', 'build-mac:7'])
 })
