@@ -175,8 +175,6 @@ export function dateMention(now: number, ...texts: (string | null)[]): string | 
   return deadlineOf(now, now, ...texts)?.label ?? null
 }
 
-/** A word that reads as a name: capitalised (`Kinkslap`, `CRM`) or a slug (`youinv-web`, `v2`). */
-
 type RawDecision = { question?: unknown; replies?: { label?: unknown; recommended?: unknown }[] }
 
 /** One question with a recommended reply: the row can offer it; several questions need the detail. */
