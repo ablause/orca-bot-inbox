@@ -103,7 +103,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
   const raw = {
     number: 90,
     status: 'needs_you',
-    title: 'Kinkslap : envoyer les e-mails',
+    title: 'Storefront : envoyer les e-mails',
     createdAt: NOW - 3 * DAY,
     description: 'not shown',
     chat: { id: 'chat-9' },
@@ -119,7 +119,7 @@ test('a CLI row keeps what the item shows and drops closed items', () => {
     server: null,
     number: 90,
     status: 'needs_you',
-    title: 'Kinkslap : envoyer les e-mails',
+    title: 'Storefront : envoyer les e-mails',
     question: "Comment je déclare l'adresse chez Apple ?",
     waitsOn: null,
     createdAt: NOW - 3 * DAY,
