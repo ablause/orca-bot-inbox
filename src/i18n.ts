@@ -1,8 +1,8 @@
-// Every string the plugin shows or sends, in English, French and Korean. The worker and the panel both read
+// Every string the plugin shows or sends, in English, French, Korean and Traditional Chinese. The worker and the panel both read
 // it, so it imports nothing: the panel loads modules without an extension, the worker with `.ts`.
 import type { ItemStatus } from './protocol'
 
-export type Language = 'en' | 'fr' | 'ko'
+export type Language = 'en' | 'fr' | 'ko' | 'zh-TW'
 
 type Host = {
   document?: unknown
@@ -27,7 +27,11 @@ export function detectLanguage(): Language {
 }
 
 export function localeLanguage(locale: string): Language {
-  const tag = locale.toLowerCase().split(/[-_.@]/)[0]
+  const parts = locale.toLowerCase().split(/[-_.@]/)
+  const tag = parts[0]
+  // Simplified Chinese has no strings here: only a Traditional script or region picks them
+  if (tag === 'zh' && !parts.includes('hans') && parts.some((part) => ['hant', 'tw', 'hk', 'mo'].includes(part)))
+    return 'zh-TW'
   return tag === 'ko' || tag === 'fr' ? tag : 'en'
 }
 
@@ -37,7 +41,7 @@ export const language = (): Language => current
 
 /** The language the person picked in the plugin's settings, or the machine's when they left it on auto. */
 export function resolveLanguage(setting: unknown): Language {
-  return setting === 'en' || setting === 'fr' || setting === 'ko' ? setting : detectLanguage()
+  return setting === 'en' || setting === 'fr' || setting === 'ko' || setting === 'zh-TW' ? setting : detectLanguage()
 }
 
 /** Set from the plugin's Language setting, and by tests so they do not depend on the machine. */
@@ -694,5 +698,210 @@ const ko: Strings = {
   }
 }
 
+const zhDate = (at: number, options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleDateString('zh-TW', options)
+const zhShortDate = (at: number) => zhDate(at, { month: 'numeric', day: 'numeric' })
+const zhDay = (at: number) => zhDate(at, { month: 'numeric', day: 'numeric', weekday: 'short' })
+
+const zhTW: Strings = {
+  locale: 'zh-TW',
+  status: {
+    needs_you: '等你回答',
+    in_progress: '進行中',
+    waiting: '等待中',
+    planned: '還沒開始',
+    done: '完成',
+    canceled: '已取消'
+  },
+  snoozedGroup: '晚點再看',
+
+  age: (count, unit) => `${count} ${{ minute: '分', hour: '小時', day: '天' }[unit]}`,
+  shortDate: zhShortDate,
+  dayLabel: zhDay,
+  time: (at) => new Date(at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }),
+
+  deadlineOn: (_token, at) => `${zhShortDate(at)} 到期`,
+  overdueSince: (_token, at) => `${zhShortDate(at)} 已過期`,
+  dueToday: '今天',
+  relativeDay: (day) =>
+    typeof day === 'number'
+      ? ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][day]!
+      : { today: '今天', tonight: '今晚', tomorrow: '明天' }[day],
+
+  needYou: (count) => `${count} 件事等你回答`,
+  acrossBots: (count) => `，來自 ${count} 個 bot`,
+  forBot: (bot, text) => `${bot}：${text}`,
+  oldestFor: (age) => `最久的已經等了 ${age}。`,
+  oldestSince: (date) => `最久的從 ${date} 等到現在。`,
+  waitsOn: (note) => `在等：${note}`,
+  more: (hidden) => `再看 ${hidden} 件`,
+  pr: {
+    failing: '檢查沒過',
+    running: '檢查中',
+    passed: '檢查通過',
+    open: '開啟中',
+    draft: '草稿',
+    merged: '已合併',
+    closed: '已關閉'
+  },
+  snooze: {
+    tomorrow: '明天',
+    monday: '下週一',
+    week: '一週後',
+    name: (day) => `延到 ${zhDay(day)} 早上 9 點`,
+    when: (day) => `${zhDay(day)} 早上 9 點`
+  },
+
+  cutAt: (count) => `只顯示前 ${count} 件`,
+  answerBody: (number, title, answers) =>
+    [
+      `你的擁有者從 Bot Inbox 面板回答了項目 ${number}「${title}」。`,
+      '',
+      ...answers.map((answer) =>
+        answers.length > 1
+          ? `- ${answer.question}\n  回答：${answer.reply}`
+          : `問題：${answer.question}\n回答：${answer.reply}`
+      ),
+      '',
+      `照這個回答繼續做，然後在這個對話回覆，或用 orca bot item comment 或 set 更新項目 ${number}。`
+    ].join('\n'),
+  answerSubject: (number) => `你的擁有者回答了項目 ${number}`,
+  pickAnAnswer: '請選一個或寫下回答',
+  noLongerNeedsYou: '這件事已經不需要你回答',
+  alreadyAnswered: (bot) => `你已經回答過，${bot} 還沒讀到`,
+  chatGone: '這個對話在 Orca 裡已經關掉了',
+  computerUnknown: (bot) => `面板不知道 ${bot} 在哪台電腦，所以沒有讀取也沒有送出。請關掉面板再打開。`,
+  notSentTo: (bot, server, cause) => `沒有送出：讀不到 ${server} 上的項目，${bot} 在那台電腦（${cause}）。`,
+  readingYourAnswer: (bot, time) => `${bot} 讀你 ${time} 送出的回答`,
+  unreadable: (bots) => (bots.length === 1 ? `讀不到 ${bots[0]}` : `有 ${bots.length} 個 bot 讀不到`),
+  tooltipNothing: (missing) => `Bot Inbox：沒有事等你${missing}`,
+  tooltipWaiting: (cards, bots, missing) => `Bot Inbox：${cards}${bots}${missing}`,
+  tooltipFailed: (reason) => `Bot Inbox：讀不到 bot（${reason}）`,
+  notifyOne: (bot) => `${bot} 等你回答`,
+  notifyMany: (count) => `有 ${count} 件新的事等你回答`,
+
+  fields: { title: '標題', description: '說明', doneMeans: '完成標準', status: '狀態' },
+  movedAfterAnswer: (to) => `你回答後改成「${to}」`,
+  moved: (to) => `改成「${to}」`,
+  created: '建立項目',
+  editedFields: (fields) => `修改了：${fields}`,
+  edited: '有修改',
+
+  panel: {
+    title: 'Bot Inbox',
+    filterByBot: '依 bot 或群組篩選',
+    all: '全部',
+    botTitle: (bot, needsYou, open) => `${bot}：${needsYou ? `${needsYou} 件等你，` : ''}共 ${open} 件沒做完`,
+    botLabel: (bot, needsYou) => `${bot}${needsYou ? `，${needsYou} 件等你` : ''}`,
+    groupTitle: (group, members, needsYou, open) =>
+      `${group} · ${members.join('、')}\n${needsYou ? `${needsYou} 件等你，` : ''}共 ${open} 件沒做完`,
+    groupLabel: (group, members, needsYou) =>
+      `${group} 群組：${members.join('、')}${needsYou ? `，${needsYou} 件等你` : ''}`,
+    inGroup: (bot, group) => `${bot}（${group}）`,
+    openGroupChat: (group) => `打開「${group}」群組對話`,
+    linkedPrs: '連結的 PR',
+    prsHead: 'PR',
+    prsIn: (repo) => `PR · ${repo}`,
+    prNumber: (number) => `PR #${number}`,
+    prNotRead: '還沒讀取',
+    morePrs: (count) => `還有 ${count} 個 PR`,
+    openPr: (ref, state) => `在 GitHub 打開 ${ref}${state ? `，${state}` : ''}`,
+    snoozedBringBack: (day) => `延到 ${day} · 現在就看`,
+    snoozedInOrca: (day) => `在 Orca 裡延到 ${day}`,
+    snoozedUntil: (day) => `延到 ${day}`,
+    snooze: '晚點再看',
+    snoozeMenu: '延到什麼時候',
+    waitLine: {
+      needsYou: '等你回答',
+      answered: '還沒讀到你的回答',
+      waiting: '在等別的事',
+      working: '正在做',
+      planned: '排好了，還沒開始'
+    },
+    notSent: '回答沒有送出',
+    send: (reply) => (reply ? `送出「${reply}」` : '送出回答'),
+    sending: '送出中…',
+    openChatOf: (bot) => `打開 ${bot} 的對話`,
+    openChat: '打開對話',
+    image: (at, count) => (count > 1 ? `第 ${at} 張圖，共 ${count} 張` : '圖片'),
+    withImages: (count) => `問題附了 ${count} 張圖`,
+    enlarge: (image) => `放大：${image}`,
+    imageUnread: '這裡看不了',
+    imagesInChat: (hidden, count) =>
+      hidden === count ? `${count} 張圖要到對話裡看。` : `${count} 張圖中有 ${hidden} 張要到對話裡看。`,
+    moreImages: (count) => `再看 ${count} 張圖`,
+    previousImage: '上一張',
+    nextImage: '下一張',
+    zoomIn: '放大',
+    zoomOut: '縮小',
+    fitImage: (percent) => `符合面板大小，目前 ${percent}`,
+    closeImage: '關閉圖片',
+    sentTo: (bot) => `已送給 ${bot}，它會接著做。`,
+    loadingItem: '讀取中',
+    unreadableContent: (reason) => `讀不到這件事：${reason}`,
+    botAsks: 'bot 要問你的事',
+    itemStands: '目前進度',
+    suggested: '可以選的回答',
+    recommended: '建議',
+    moreReplies: (count) => `對話裡還有 ${count} 個選項`,
+    ownAnswer: '其他：自己寫',
+    yourAnswer: '你的回答',
+    writeOwn: '其他…',
+    write: '寫下你的回答…',
+    freeAnswer: '到對話裡自由回答',
+    moreQuestions: (count) => `對話裡還有 ${count} 個問題`,
+    showLess: '收起',
+    readMore: '看更多',
+    details: '詳細內容',
+    history: '紀錄',
+    older: (count) => `再看 ${count} 筆舊紀錄`,
+    you: '你',
+    newSince: '上次看過之後新增的',
+    newPrefix: '新的，',
+    prOf: (ref, label) => `${ref}：${label}`,
+    undoTitle: (reply) => `取消送出「${reply}」（4 秒內）`,
+    undoLabel: (reply) => `取消送出「${reply}」`,
+    undo: '取消',
+    change: '修改',
+    answersLeave: '你的回答幾秒後送出',
+    sendNow: '現在送出',
+    sendAgain: '再送一次',
+    answeredMark: '（已回答）',
+    answerLeaves: (reply) => `「${reply}」幾秒後送出`,
+    sendingNow: '送出中',
+    sentShort: (bot) => `已送給 ${bot}`,
+    replyTip: (reply, bot) => `回答 ${bot}「${reply}」`,
+    replyLabel: (reply, bot) => `回答 ${bot}「${reply}」`,
+    snoozeTomorrowKey: '延到明天早上 9 點（R）',
+    snoozeTomorrow: '延到明天早上 9 點',
+    quickSent: (reply, bot, number, group) => `「${reply}」已送給 ${bot}，第 ${number} 件移到「${group}」。`,
+    chatNotOpened: '打不開這個對話',
+    linkCancelled: '沒有打開。Orca 詢問時請選「打開」；勾「一律允許」之後，這個網站就不會再問。',
+    linkNotOpened: '沒有打開：Orca 無法跳出確認。',
+    refresh: '重新整理',
+    readFailed: '讀不到項目。',
+    reading: '讀取中…',
+    cannotRead: '讀不到',
+    nothingFor: (bot) => `${bot}：沒有事等你`,
+    nothing: '沒有事等你',
+    unread: (count) => `${count} 個讀不到`,
+    carryOn: 'bot 會繼續做，有事要問你會出現在這裡。',
+    partial: '有些 bot 讀不到',
+    failure: (bot, reason) => `${bot}：${reason}`,
+    refreshFailed: '上次更新失敗',
+    noneFiltered: '這個篩選沒有項目',
+    pickOther: '換一個 bot 看看。',
+    keysTitle: '鍵盤操作',
+    keys: {
+      move: '下一件、上一件',
+      send: '送出建議的回答',
+      pick: '回答目前的問題',
+      fold: '展開、收起',
+      snooze: '延到明天早上 9 點',
+      chat: '打開 bot 的對話',
+      help: '顯示或隱藏這份說明'
+    }
+  }
+}
+
 /** The strings of the language in use, read at each call so a test can switch it. */
-export const t = (): Strings => ({ en, fr, ko })[current]
+export const t = (): Strings => ({ en, fr, ko, 'zh-TW': zhTW })[current]

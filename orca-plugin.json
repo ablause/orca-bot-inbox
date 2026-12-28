@@ -69,13 +69,15 @@
           "auto",
           "en",
           "fr",
-          "ko"
+          "ko",
+          "zh-TW"
         ],
         "enumLabels": [
           "Auto (system language)",
           "English",
           "Français",
-          "한국어"
+          "한국어",
+          "繁體中文"
         ]
       }
     ]
