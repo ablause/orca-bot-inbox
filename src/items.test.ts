@@ -299,16 +299,36 @@ test('Korean groups, ages and dates', async () => {
   })
 })
 
+test('Traditional Chinese groups, ages and dates', async () => {
+  await inLanguage('zh-TW', () => {
+    assert.deepEqual(
+      groupItems([item({ number: 1, status: 'planned' }), item({ number: 2 })]).map((group) => group.label),
+      ['等你回答', '還沒開始']
+    )
+    assert.equal(ageLabel(NOW - 10_000, NOW), '1 分')
+    assert.equal(ageLabel(NOW - 3 * 3_600_000, NOW), '3 小時')
+    assert.equal(whenLabel(NOW - 2 * DAY, NOW), '2 天')
+    assert.equal(whenLabel(NOW - 12 * DAY, NOW), '11/13')
+    assert.equal(dateMention(NOW, 'merge before Dec 1'), '12/1 到期')
+    assert.equal(dateMention(NOW, 'due by Nov 20'), '11/20 已過期')
+    assert.equal(dateMention(NOW, 'ship it by Friday'), '星期五')
+  })
+})
+
 test('the Language setting wins over the machine, and auto or anything else follows the machine', async () => {
   const { resolveLanguage, detectLanguage, localeLanguage } = await import('./i18n.ts')
   assert.equal(resolveLanguage('fr'), 'fr')
   assert.equal(resolveLanguage('en'), 'en')
   assert.equal(resolveLanguage('ko'), 'ko')
+  assert.equal(resolveLanguage('zh-TW'), 'zh-TW')
   assert.equal(resolveLanguage('auto'), detectLanguage())
   assert.equal(resolveLanguage(undefined), detectLanguage())
   assert.equal(localeLanguage('ko-KR'), 'ko')
   assert.equal(localeLanguage('ko_KR.UTF-8'), 'ko')
   assert.equal(localeLanguage('ko.UTF-8'), 'ko')
+  for (const tag of ['zh-TW', 'zh_TW.UTF-8', 'zh-Hant', 'zh-Hant-TW', 'zh-HK'])
+    assert.equal(localeLanguage(tag), 'zh-TW')
+  for (const tag of ['zh', 'zh-CN', 'zh-Hans-HK']) assert.equal(localeLanguage(tag), 'en')
   assert.equal(localeLanguage('fr-FR'), 'fr')
   assert.equal(localeLanguage('fr.UTF-8'), 'fr')
   assert.equal(localeLanguage('fr@euro'), 'fr')

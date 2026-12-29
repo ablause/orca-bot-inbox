@@ -19,7 +19,7 @@ It reads the bots of the Orca on this computer through the `orca` CLI, keeps rea
 - **Bot groups.** An item a bot raised in a group's conversation says so on its row (`Release Manager in Dev Group`), and **Open chat** shows that group's conversation.
 - **Linked pull requests.** The pull requests a bot linked to an item show with the state Orca last checked (checks failing, running or passed, draft, merged), each opening on GitHub.
 - **Links.** A web link (`http` or `https`) in a bot's open question, explanation, waiting note or details opens when you click it; its tooltip gives the full address. Orca asks before opening a site for the first time; tick **Always allow** and it opens at once from then on.
-- **English, French or Korean.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in English and French, whatever the panel speaks.
+- **English, French, Korean or Traditional Chinese.** The **Language** setting (Settings, Plugins, Bot Inbox) follows the system language by default. Deadlines are read in English and French, whatever the panel speaks.
 
 ![An unfolded item: the bot's question over a card of three proposed replies, the suggested one starred, Other... for your own words, and the chat and snooze icons beside the item's age](assets/screenshot-answer.png)
 

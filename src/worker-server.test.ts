@@ -136,7 +136,7 @@ test('a server out of reach gets no answer, nor does a bot here; back, it gets t
   serverAway()
   const mounted = await started()
   const said: Partial<Record<Language, string>> = {}
-  for (const next of ['en', 'fr', 'ko'] as const)
+  for (const next of ['en', 'fr', 'ko', 'zh-TW'] as const)
     await inLanguage(next, async () => void (said[next] = (await refusal(mounted, PAIRED_ITEM)) ?? ''))
   assert.deepEqual(sends(), [])
   assert.match(said.en!, /^Nothing was sent: .*build-mac, the computer Reviewer is on \(build-mac is not reachable\)/)
