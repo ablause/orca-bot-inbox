@@ -50,7 +50,7 @@ It never changes, closes or reassigns an item, makes no network call and keeps n
 
 ## Limits
 
-- Tested on macOS. The mascots are read from the Orca app's own assets; a bot whose mascot cannot be found gets its initials.
+- Tested on macOS. The mascots are read from the Orca app's own assets; a paired server's bot shows its mascot only when `orca bot list --json` names it; a bot whose mascot cannot be found gets its initials.
 - The bots are read every 45 seconds and once an agent's status settles, so a change made elsewhere can take that long to show.
 - An answer is a message in the item's chat, not a click on the bot's own reply buttons: the bot reads it as it reads anything you write there.
 - A bot with more than 500 open items is cut at 500, and the panel says so.

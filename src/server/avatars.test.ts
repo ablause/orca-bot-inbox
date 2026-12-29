@@ -33,6 +33,24 @@ test("a computer without the bots folder or the app drawings, or a paired server
   assert.deepEqual(await botAvatars(['Cofounder', 'Reviewer'], dir, [missing]), {})
 })
 
+test("a paired server's bot wears the mascot the list names, and a local bot keeps its own", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'bots-'))
+  await mkdir(join(dir, 'cofounder'))
+  await writeFile(join(dir, 'cofounder', 'bot.json'), '{"name":"Cofounder","avatar":"mascot:N1"}')
+  const drawings = await mkdtemp(join(tmpdir(), 'install-'))
+  await writeFile(join(drawings, 'N1-CLSw0sqZ.svg'), '<svg id="N1"/>')
+  await writeFile(join(drawings, 'D1-CLSw0sqZ.svg'), '<svg id="D1"/>')
+  const paired = new Map([
+    ['Reviewer', 'D1'],
+    ['Cofounder', 'D1'],
+    ['Newer', 'Z9']
+  ])
+  const svg = (id: string) => `data:image/svg+xml;base64,${Buffer.from(`<svg id="${id}"/>`).toString('base64')}`
+  const names = ['Cofounder', 'Reviewer', 'Newer']
+  assert.deepEqual(await botAvatars(names, dir, [drawings], paired), { Cofounder: svg('N1'), Reviewer: svg('D1') })
+  assert.deepEqual(await botAvatars(['Reviewer'], join(dir, 'none'), [drawings], paired), { Reviewer: svg('D1') })
+})
+
 test('resolves the install beside the Windows worker first, then the per-user and system-wide defaults', () => {
   assert.deepEqual(
     appAssetDirs({

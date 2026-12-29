@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { avatarOf, loadBoard, MAX_AVATAR, openChat } from './worker'
+import { avatarOf, loadBoard, MAX_AVATAR, openChat, pairedMascots } from './worker'
 import { DAY, NOW, inLanguage, item } from './test-fixtures'
 
 const envelope = (result: unknown) => JSON.stringify({ ok: true, result })
@@ -49,6 +49,32 @@ test("sends one bot's avatar, and none when it is too heavy for a panel message"
     }),
     null
   )
+})
+
+test("takes the mascots of a paired server's bots from the list, and none from an Orca that names none", async () => {
+  const server = { name: 'build-mac', on: 'build-mac' }
+  const mascots = async (bots: object[]) => {
+    let found = new Map<string, string>()
+    const runner = async (args: string[]) => envelope(args[1] === 'list' ? { bots } : { items: [] })
+    await loadBoard(
+      runner,
+      async () => [],
+      (listed) => (found = pairedMascots(listed))
+    )
+    return [...found]
+  }
+  assert.deepEqual(
+    await mascots([
+      { name: 'Cofounder', avatar: 'mascot:N1' },
+      { name: 'Cofounder', avatar: 'mascot:K2', server },
+      { name: 'Reviewer', avatar: 'mascot:D1', server },
+      { name: 'Uploaded', avatar: 'upload:337d4177a44d4c6a', server },
+      { name: 'Odd', avatar: 'mascot:../N1', server },
+      { name: 'Plain', avatar: null, server }
+    ]),
+    [['Reviewer', 'D1']]
+  )
+  assert.deepEqual(await mascots([{ name: 'Reviewer', server }]), [])
 })
 
 test("ties an item raised in a group's room to that group, and names the group's members", async () => {
