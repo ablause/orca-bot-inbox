@@ -883,7 +883,7 @@ const zhTW: Strings = {
     cannotRead: '讀不到',
     nothingFor: (bot) => `${bot}：沒有事等你`,
     nothing: '沒有事等你',
-    unread: (count) => `${count} 個讀不到`,
+    unread: (count) => `${count} 件還沒看`,
     carryOn: 'bot 會繼續做，有事要問你會出現在這裡。',
     partial: '有些 bot 讀不到',
     failure: (bot, reason) => `${bot}：${reason}`,
