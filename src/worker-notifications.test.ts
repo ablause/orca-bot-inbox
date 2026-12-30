@@ -154,14 +154,19 @@ test('switched on during a read, it notifies the next item without waiting for a
   const mounted = await started({})
   writeFileSync(join(home, 'hold'), '')
   rmSync(join(home, 'listed'))
+  const reads = () => mounted.host.callsOf('statusBar.update').length
+  const before = reads()
   const reading = readAgain(mounted)
   while (!existsSync(join(home, 'listed'))) await new Promise((resolve) => setTimeout(resolve, 5))
-  rmSync(join(home, 'listed'))
   await switchTo(true)
   rmSync(join(home, 'hold'))
   await reading
-  while (!existsSync(join(home, 'listed'))) await new Promise((resolve) => setTimeout(resolve, 5))
-  await mounted.request('board.load')
+  // the switch asks for a second read, well before the worker's own timer would
+  const deadline = performance.now() + 10_000
+  while (reads() < before + 2) {
+    assert.ok(performance.now() < deadline, 'no read followed the switch')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
   nowWaiting(1, 2)
   await readAgain(mounted)
   assert.deepEqual(shown(mounted), [{ title: 'Reviewer needs you', body: '2 Item 2' }])
