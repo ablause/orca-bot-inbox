@@ -14,6 +14,7 @@ process.env.ORCA_USER_DATA_PATH = home
 writeFileSync(
   join(home, 'orca'),
   `#!/bin/sh
+[ -e '${home}/down' ] && exit 1
 case "$*" in
   "bot list "*) echo '{"ok":true,"result":{"bots":[{"name":"Reviewer"},{"name":"Builder","server":{"name":"build-mac","on":"build-mac"}}]}}' ;;
   *"--environment build-mac "*) cat '${home}/mac-items.json' ;;
@@ -147,6 +148,37 @@ test('switched on during a read, it says nothing of what came after that read lo
   nowWaiting(1, 2, 3)
   await readAgain(mounted)
   assert.deepEqual(shown(mounted), [{ title: 'Reviewer needs you', body: '3 Item 3' }])
+})
+
+test('switched on during a read, it notifies the next item without waiting for another read', async () => {
+  const mounted = await started({})
+  writeFileSync(join(home, 'hold'), '')
+  rmSync(join(home, 'listed'))
+  const reading = readAgain(mounted)
+  while (!existsSync(join(home, 'listed'))) await new Promise((resolve) => setTimeout(resolve, 5))
+  rmSync(join(home, 'listed'))
+  await switchTo(true)
+  rmSync(join(home, 'hold'))
+  await reading
+  while (!existsSync(join(home, 'listed'))) await new Promise((resolve) => setTimeout(resolve, 5))
+  await mounted.request('board.load')
+  nowWaiting(1, 2)
+  await readAgain(mounted)
+  assert.deepEqual(shown(mounted), [{ title: 'Reviewer needs you', body: '2 Item 2' }])
+})
+
+test('switched off while the bots cannot be read, then on, it says nothing of what came meanwhile', async () => {
+  const mounted = await started({ notifications: true })
+  writeFileSync(join(home, 'down'), '')
+  await switchTo(false)
+  await readAgain(mounted).catch(() => undefined)
+  nowWaiting(1, 2)
+  await switchTo(true)
+  await readAgain(mounted).catch(() => undefined)
+  rmSync(join(home, 'down'))
+  await readAgain(mounted)
+  assert.equal(counted(mounted), 'Bots 2')
+  assert.deepEqual(shown(mounted), [])
 })
 
 test('switched off, it notifies nothing more', async () => {

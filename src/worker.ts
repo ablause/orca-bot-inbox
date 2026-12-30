@@ -1,6 +1,6 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
-// and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
+// and, with the Notifications setting on, notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, itemKey, storedByItem, toBotItem } from './items.ts'
 import { questionImages, toItemDetail, type RawShow } from './detail.ts'
@@ -514,6 +514,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
     inFlight ??= wantsNotifications()
       .then(async (wanted) => {
+        // even if this read fails: what comes while the setting is off is no news once it is back on
+        notifying &&= wanted
         const raw = await loadBoard(orcaCli, () =>
           storedGroups().then(
             (found) => (groups = found),
@@ -544,6 +546,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     .catch(log)
   orca.settings.onDidChange(() => {
     void applyLanguage()
+      // a read already running began with the old settings: joining it would leave the new ones unread
+      .then(() => inFlight?.catch(() => undefined))
       .then(() => read())
       .catch(log)
   })
