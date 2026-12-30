@@ -1,6 +1,6 @@
 // The plugin's worker: reads every bot's open items through the `orca` CLI, since no host method
 // lists them, and keeps reading them while Orca runs, to count what waits on you in the status bar
-// and notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
+// and, with the Notifications setting on, notify what newly does. It answers, changes and closes nothing; it stores only the snoozes.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isSnoozed, itemKey, storedByItem, toBotItem } from './items.ts'
 import { questionImages, toItemDetail, type RawShow } from './detail.ts'
@@ -470,6 +470,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let latestRead: Board | null = null
   let shown = ''
   let known: Map<string, string> | null = null
+  // true once a read begun with the setting on has learned what already waits
+  let notifying = false
   // two panels, the timer, or a timed-out request retried, share the read already running
   let inFlight: Promise<Board> | null = null
   // as the last read found them: where a group's room opens is never sent to the panel
@@ -483,7 +485,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     return storedByItem(await orca.storage.get(SNOOZES_KEY).catch(() => null))
   }
 
-  /** Applies the snoozes, updates the count, notifies what is new, and tells the panels of a change. */
+  const wantsNotifications = async () => (await orca.settings.get('notifications').catch(() => undefined)) === true
+
+  /** Applies the snoozes, updates the count, notifies what is new when asked to, and tells the panels of a change. */
   async function publish(raw: Board): Promise<Board> {
     const now = Date.now()
     latestRead = raw
@@ -496,7 +500,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       .catch(() => undefined)
     const note = notificationOf(arrivals(known, waiting))
     known = nextKnown(known, waiting, unread)
-    if (note) await orca.host.call('notifications.show', note).catch(() => undefined)
+    if (note && notifying && (await wantsNotifications()))
+      await orca.host.call('notifications.show', note).catch(() => undefined)
     const print = fingerprint(board)
     if (print !== shown) {
       shown = print
@@ -507,13 +512,20 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function read(): Promise<Board> {
     // a read of the groups that fails keeps the last ones, so a moment's lock does not clear the filter
-    inFlight ??= loadBoard(orcaCli, () =>
-      storedGroups().then(
-        (found) => (groups = found),
-        () => groups
-      )
-    )
-      .then(publish)
+    inFlight ??= wantsNotifications()
+      .then(async (wanted) => {
+        // even if this read fails: what comes while the setting is off is no news once it is back on
+        notifying &&= wanted
+        const raw = await loadBoard(orcaCli, () =>
+          storedGroups().then(
+            (found) => (groups = found),
+            () => groups
+          )
+        )
+        const board = await publish(raw)
+        notifying = wanted
+        return board
+      })
       .finally(() => {
         inFlight = null
       })
@@ -534,6 +546,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     .catch(log)
   orca.settings.onDidChange(() => {
     void applyLanguage()
+      // a read already running began with the old settings: joining it would leave the new ones unread
+      .then(() => inFlight?.catch(() => undefined))
       .then(() => read())
       .catch(log)
   })

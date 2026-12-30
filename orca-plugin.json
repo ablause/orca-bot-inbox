@@ -79,6 +79,13 @@
           "한국어",
           "繁體中文"
         ]
+      },
+      {
+        "key": "notifications",
+        "title": "Notifications",
+        "description": "Since version 1.4.272, Orca itself notifies you when a bot on this computer asks you a question. Turn this on to also get a notification from Bot Inbox when an item newly needs you or comes back from a snooze. It shows on this computer and is also sent to your paired phones.",
+        "type": "boolean",
+        "default": false
       }
     ]
   },
