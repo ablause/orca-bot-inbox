@@ -98,6 +98,18 @@ test('with the setting on, only what newly waits is notified, once', async () =>
   assert.deepEqual(shown(mounted), [{ title: 'Reviewer needs you', body: '2 Item 2' }])
 })
 
+test('with the setting on, a notification speaks Traditional Chinese when the panel does', async () => {
+  const mounted = await started({ language: 'zh-TW', notifications: true })
+  nowWaiting(1, 2)
+  await readAgain(mounted)
+  nowWaiting(1, 2, 3, 4)
+  await readAgain(mounted)
+  assert.deepEqual(
+    shown(mounted).map((note) => (note as { title: string }).title),
+    ['Reviewer 等你回答', '有 2 件新的事等你回答']
+  )
+})
+
 test("with the setting on, a paired server's item is news even when one here has its number", async () => {
   const mounted = await started({ notifications: true })
   nowWaitingOnServer(1)
