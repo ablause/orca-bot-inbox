@@ -1325,11 +1325,11 @@ export function App() {
   const quickKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const [announce, setAnnounce] = useState<{ text: string; failed: boolean } | null>(null)
-  function say(text: string, failed = false): void {
+  function say(text: string, failed = false, stays = failed): void {
     const said = { text, failed }
     setAnnounce(said)
     // a refusal stays until the next answer: its card may have left the list
-    if (!failed) setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
+    if (!stays) setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
   }
   /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
   function quickAnswer(item: BotItem, answers?: Answer[]): void {
@@ -1458,10 +1458,19 @@ export function App() {
     if (!item.chatId) return
     try {
       const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot, server: item.server })
-      setOpenNote(answer.opened ? null : { key: itemKey(item), text: answer.reason ?? t().panel.chatNotOpened })
+      if (answer.opened) setOpenNote(null)
+      else notOpened(item, answer.reason ?? t().panel.chatNotOpened)
     } catch (failure) {
       setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
     }
+  }
+
+  /** Said in the card when it is unfolded, else under the header: the shortcut also works on a folded row. */
+  function notOpened(item: BotItem, text: string): void {
+    if (latest.current.expanded === itemKey(item)) {
+      setOpenNote({ key: itemKey(item), text })
+      setAnnounce((current) => (current?.text === text ? null : current))
+    } else say(text, true, false)
   }
 
   async function snooze(item: BotItem, until: number | null): Promise<void> {
@@ -1473,7 +1482,7 @@ export function App() {
       // set aside, it leaves its group: fold it rather than follow it to Snoozed
       if (until !== null) setExpanded(null)
     } catch (failure) {
-      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
+      notOpened(item, failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -1530,6 +1539,13 @@ export function App() {
     return () => {
       clearInterval(timer)
       clearTimeout(retry.current)
+    }
+    /** Said in the card when it is unfolded, else under the header: the shortcut also works on a folded row. */
+    function notOpened(item: BotItem, text: string): void {
+      if (latest.current.expanded === itemKey(item)) {
+        setOpenNote({ key: itemKey(item), text })
+        setAnnounce((current) => (current?.text === text ? null : current))
+      } else say(text, true, false)
     }
   }, [])
 

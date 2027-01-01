@@ -316,14 +316,52 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
 }
 
 /**
+ * The bot's Home Chat shown in Orca, or false when it has none open. Its workspace opens on the tab
+ * last used there, so on this computer `orca bot chats open --focus` then picks the chat's own tab. An
+ * Orca too old for that command stays on the workspace, as does a paired server, whose tabs are not
+ * this window's.
+ */
+async function openHomeChat(
+  runner: Runner,
+  show: (workspaceId: string) => Promise<unknown>,
+  bot: string,
+  agents: readonly ListedAgent[],
+  environment: Environment
+): Promise<boolean> {
+  const { chats } = await cli<{ chats?: { id?: unknown; home?: unknown; homeOf?: unknown; closed?: unknown }[] }>(
+    runner,
+    onServer(['bot', 'chats', '--bot', bot], environment)
+  )
+  // a bot shared with a team has a Home Chat per person: only the owner's is theirs
+  const home = chats?.find(
+    (chat) => chat.home === true && chat.closed !== true && (chat.homeOf === undefined || chat.homeOf === 'owner')
+  )?.id
+  if (typeof home !== 'string') return false
+  const workspaceId = agents.find((agent) => agent.orcaSessionId === home)?.worktreeId
+  const shown = typeof workspaceId === 'string'
+  if (shown) await show(workspaceId)
+  if (environment) return shown
+  return cli<{ focused?: unknown }>(
+    runner,
+    onServer(['bot', 'chats', 'open', home, '--bot', bot, '--focus'], null)
+  ).then(
+    ({ focused }) => shown || focused === true,
+    () => shown
+  )
+}
+
+type ListedAgent = { orcaSessionId?: unknown; worktreeId?: unknown }
+
+/**
  * The chat's workspace shown in Orca, where the person answers: a group's home for a chat of its
  * room, where Orca opens the room, else the workspace `orca agent list` names for the chat. A chat
- * of a bot on a paired server is listed by that server (`--environment`), and opened here.
+ * that list does not name is closed: the Home Chat of the bot that raised the item opens instead. A
+ * chat of a bot on a paired server is listed by that server (`--environment`), and opened here.
  */
 export async function openChat(
   runner: Runner,
   open: OpenWorkspace,
-  chatId: string,
+  { chatId, bot }: { chatId: string; bot: string },
   groups: readonly StoredGroup[] = [],
   environment: Environment = null,
   list?: ListWorkspaces
@@ -338,14 +376,17 @@ export async function openChat(
     ))
   )
     return { opened: true }
-  const { agents } = await cli<{ agents?: { orcaSessionId?: unknown; worktreeId?: unknown }[] }>(
-    runner,
-    onServer(['agent', 'list'], environment)
-  )
-  const workspaceId = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
-  if (typeof workspaceId !== 'string') return { opened: false, reason: t().chatGone }
-  await open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
-  return { opened: true }
+  const { agents = [] } = await cli<{ agents?: ListedAgent[] }>(runner, onServer(['agent', 'list'], environment))
+  const show = async (workspaceId: string) =>
+    open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
+  const workspaceId = agents.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
+  if (typeof workspaceId === 'string') {
+    await show(workspaceId)
+    return { opened: true }
+  }
+  return (await openHomeChat(runner, show, bot, agents, environment))
+    ? { opened: true }
+    : { opened: false, reason: t().noChatToOpen(bot) }
 }
 
 /** Snoozes kept by this plugin, by item key, with the time each one ends. */
@@ -602,7 +643,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     openChat(
       orcaCli,
       (workspaceId) => orca.host.call('workspace.open', { workspaceId }),
-      chatId,
+      { chatId, bot: at.bot },
       groups,
       serverOf(at),
       async () => (await orca.host.call('workspace.list', undefined)).workspaces
