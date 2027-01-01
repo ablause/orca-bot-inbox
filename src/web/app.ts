@@ -778,7 +778,9 @@ function Detail({
     quick === 'pending'
       ? html`<p class="pending">
           <span>${leaves}</span>
-          <button class="answer" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>${strings.undo}</button>
+          <button class="quiet undo" onClick=${undo} aria-label=${strings.undoLabel(pendingLabel)}>
+            ${strings.undo}
+          </button>
         </p>`
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
@@ -1209,7 +1211,7 @@ function Row({
             ${
               quick === 'pending'
                 ? html`<button
-                    class="icon-button small undo"
+                    class="quiet undo"
                     onClick=${onUndo}
                     title=${strings.undoTitle(answers?.map((answer) => answer.reply).join(', ') ?? '')}
                     aria-label=${strings.undoLabel(answers?.map((answer) => answer.reply).join(', ') ?? '')}
