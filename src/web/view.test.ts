@@ -6,6 +6,7 @@ import {
   DEFAULT_OPEN,
   fittedSize,
   focusedItem,
+  isSecondClick,
   moreLabel,
   NEEDS_YOU_CAP,
   pickedReply,
@@ -292,4 +293,12 @@ test("several picks make one reply, in the bot's order whatever the order of the
   )
   assert.equal(pickedReply(multi, { places: [], own: 'None' }), 'None')
   assert.equal(pickedReply(multi, { places: [], own: '  ' }), '')
+})
+
+test('the second click of a double click is told from a press made elsewhere, later or by key', () => {
+  const first = { at: 1000, x: 80, y: 500, byKey: false }
+  assert.equal(isSecondClick(first, { ...first, at: 1100, x: 82 }), true)
+  assert.equal(isSecondClick(first, { ...first, at: 1700 }), false)
+  assert.equal(isSecondClick(first, { ...first, at: 1100, y: 460 }), false)
+  assert.equal(isSecondClick(first, { ...first, at: 1100, byKey: true }), false)
 })

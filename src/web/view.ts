@@ -255,3 +255,15 @@ export function pickedReply({ replies }: Decision, { places, own }: Picked): str
   const labels = replies.flatMap((reply, place) => (places.includes(place) ? [plainText(reply.label)] : []))
   return [...labels, own.trim()].filter(Boolean).join(', ')
 }
+
+/** A press in a card: when, where, and whether the keyboard made it. */
+export type Press = { at: number; x: number; y: number; byKey: boolean }
+
+/** Whether a press is the second click of a double click begun by the first: same hand, same spot, at once. */
+export function isSecondClick(first: Press, press: Press): boolean {
+  return (
+    press.at - first.at <= 500 &&
+    press.byKey === first.byKey &&
+    (press.byKey || Math.hypot(press.x - first.x, press.y - first.y) < 10)
+  )
+}

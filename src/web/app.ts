@@ -14,6 +14,7 @@ import {
   buildView,
   DEFAULT_OPEN,
   focusedItem,
+  isSecondClick,
   isSnoozed,
   moreLabel,
   pickedReply,
@@ -26,6 +27,7 @@ import {
   type GroupKey,
   type GroupView,
   type Picked,
+  type Press,
   type ShownBoard
 } from './view'
 
@@ -636,6 +638,7 @@ function Detail({
     return severalReply ? { ...others, [several]: severalReply } : others
   }
   function sendSoFar(): void {
+    movedOn.current = lastPress.current
     const replies = soFar()
     setHeld(replies)
     onAnswer(answersOf(replies))
@@ -661,7 +664,23 @@ function Detail({
     target?.focus()
     setFocusNext(null)
   })
+  // what was pressed gives its place to what comes next: the second click of a double click is not for it
+  const lastPress = useRef<Press | null>(null)
+  const movedOn = useRef<Press | null>(null)
+  function ignoreSecondClick(event: MouseEvent): void {
+    const press = { at: performance.now(), x: event.clientX, y: event.clientY, byKey: event.detail === 0 }
+    const first = movedOn.current
+    if (!first || !isSecondClick(first, press)) {
+      lastPress.current = press
+      return
+    }
+    // a third click, or Enter held down, counts from this one
+    first.at = press.at
+    event.preventDefault()
+    event.stopPropagation()
+  }
   function hold(index: number, reply: string): void {
+    movedOn.current = lastPress.current
     const next = { ...held, [index]: reply }
     setHeld(next)
     if (!decisions[index]!.multi) setTyped((all) => ({ ...all, [index]: '' }))
@@ -807,7 +826,7 @@ function Detail({
   />`
   const lone = detail.decisions.length === 1
   const history = historyAll ? detail.history : detail.history.slice(0, HISTORY_SHOWN)
-  return html`<div class="detail" ref=${rootRef}>
+  return html`<div class="detail" ref=${rootRef} onClickCapture=${ignoreSecondClick}>
     <p class="visually-hidden" role="status" aria-live="polite">
       ${quick === 'pending' ? leaves : quick === 'sent' ? strings.sentTo(item.bot) : ''}
     </p>
