@@ -708,6 +708,7 @@ function Detail({
     else if (recommended) hold(index, plainText(recommended.label))
   }
   function change(index: number): void {
+    movedOn.current = lastPress.current
     if (quick === 'pending') onUndo()
     // picks changed and left unconfirmed must not leave with the next answer: that question asks again
     if (several !== null && held[several] !== severalReply) setHeld(({ [several]: _unconfirmed, ...others }) => others)
@@ -715,6 +716,7 @@ function Detail({
     setFocusNext('open')
   }
   function undo(): void {
+    movedOn.current = lastPress.current
     onUndo()
     // all answered, the last one reopens; sent early, the first left open does
     setReopened(decisions.every((_, index) => held[index] !== undefined) ? decisions.length - 1 : null)
@@ -736,6 +738,7 @@ function Detail({
       onKeyDown=${(event: KeyboardEvent) => {
         if (event.key !== 'Enter' || event.isComposing) return
         event.preventDefault()
+        lastPress.current = { at: performance.now(), x: 0, y: 0, byKey: true }
         holdOwn(index)
       }}
     />`
@@ -1528,8 +1531,10 @@ export function App() {
     forget(key)
     // answered meanwhile, the new question has its own line to say so
     const now = listed()
-    if (now && typeof latest.current.quick[quickKey(now)] === 'string') return
-    if (now && latest.current.expanded === itemKey(item)) setOpenNote({ key: itemKey(item), text: reason })
+    const read = now !== undefined && quickKey(now) !== key
+    if (read && typeof latest.current.quick[quickKey(now)] === 'string') return
+    // not read yet, the card has no place to say it
+    if (read && latest.current.expanded === itemKey(item)) setOpenNote({ key: itemKey(item), text: reason })
     else say(reason, true)
   }
 
