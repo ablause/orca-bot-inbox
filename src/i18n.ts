@@ -123,7 +123,8 @@ const en = {
   pickAnAnswer: 'Pick or write an answer',
   noLongerNeedsYou: 'This item no longer needs your answer',
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
-  noChatToOpen: (bot: string) => `This chat is closed, and ${bot} has no Home Chat open in Orca`,
+  noChatToOpen: (bot: string) =>
+    `Neither this chat nor ${bot}'s Home Chat is open in Orca. Open ${bot} from Orca's sidebar.`,
   computerUnknown: (bot: string) =>
     `The panel did not say which computer ${bot} is on, so nothing was read or sent. Close it and open it again.`,
   notSentTo: (bot: string, server: string, cause: string) =>
@@ -350,7 +351,8 @@ const fr: Strings = {
   pickAnAnswer: 'Choisis ou écris une réponse',
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
-  noChatToOpen: (bot) => `Ce chat est fermé, et ${bot} n'a pas de Home Chat ouvert dans Orca`,
+  noChatToOpen: (bot) =>
+    `Ni ce chat ni le Home Chat de ${bot} ne sont ouverts dans Orca. Ouvre ${bot} depuis la barre latérale d'Orca.`,
   computerUnknown: (bot) =>
     `Le panneau n'a pas dit sur quel ordinateur se trouve ${bot} : rien n'a été lu ni envoyé. Ferme-le puis rouvre-le.`,
   notSentTo: (bot, server, cause) =>
@@ -563,7 +565,8 @@ const ko: Strings = {
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
-  noChatToOpen: (bot) => `이 채팅은 닫혔고, Orca에 열려 있는 ${bot}의 Home Chat도 없습니다.`,
+  noChatToOpen: (bot) =>
+    `이 채팅도 ${bot}의 Home Chat도 Orca에 열려 있지 않습니다. Orca 사이드바에서 ${bot}을(를) 여세요.`,
   computerUnknown: (bot) =>
     `패널에서 ${bot} 봇이 어느 컴퓨터에 있는지 알려 주지 않아 아무것도 읽거나 보내지 않았습니다. 패널을 닫았다가 다시 여세요.`,
   notSentTo: (bot, server, cause) =>
@@ -777,7 +780,7 @@ const zhTW: Strings = {
   pickAnAnswer: '請選一個或寫下回答',
   noLongerNeedsYou: '這件事已經不需要你回答',
   alreadyAnswered: (bot) => `你已經回答過，${bot} 還沒讀到`,
-  noChatToOpen: (bot) => `這個對話已經關掉了，${bot} 在 Orca 裡也沒有打開的 Home Chat`,
+  noChatToOpen: (bot) => `這個對話和 ${bot} 的 Home Chat 在 Orca 裡都沒有打開。請從 Orca 側邊欄打開 ${bot}。`,
   computerUnknown: (bot) => `面板不知道 ${bot} 在哪台電腦，所以沒有讀取也沒有送出。請關掉面板再打開。`,
   notSentTo: (bot, server, cause) => `沒有送出：讀不到 ${server} 上的項目，${bot} 在那台電腦（${cause}）。`,
   readingYourAnswer: (bot, time) => `${bot} 讀你 ${time} 送出的回答`,

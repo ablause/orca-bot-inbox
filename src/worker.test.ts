@@ -158,6 +158,12 @@ test("a closed chat opens its own bot's Home Chat, on the chat's tab where Orca 
   // a Home Chat that runs with no tab gets one
   assert.deepEqual(await openChat(chatsOf({}, HOMES), open, closed), { opened: true })
   assert.deepEqual(opened, ['folder:garden', 'folder:garden'])
+  // so does one whose workspace will not open; with no tab to pick either, Orca's refusal is passed on
+  const refuse = async () => {
+    throw new Error('workspace not found')
+  }
+  assert.deepEqual(await openChat(chatsOf(SHOWN, HOMES), refuse, closed), { opened: true })
+  await assert.rejects(openChat(chatsOf(SHOWN, HOMES, [], false), refuse, closed), /workspace not found/)
   // on a paired server, its workspace is opened here and that server's own window is left alone
   const there: string[] = []
   assert.deepEqual(await openChat(chatsOf(SHOWN, HOMES, there), open, closed, [], 'build-mac'), { opened: true })
@@ -190,7 +196,8 @@ test('with no chat left to open, nothing opens and the panel is told why', async
   ])
     assert.deepEqual(await openChat(runner, never, closed), {
       opened: false,
-      reason: "Ce chat est fermé, et Garden Helper n'a pas de Home Chat ouvert dans Orca"
+      reason:
+        "Ni ce chat ni le Home Chat de Garden Helper ne sont ouverts dans Orca. Ouvre Garden Helper depuis la barre latérale d'Orca."
     })
 })
 

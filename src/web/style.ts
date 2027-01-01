@@ -186,6 +186,10 @@ html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* a question that accepts several replies: a box per reply, as Orca draws them, and a button that ends the picking */
 .box { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border: 1px solid color-mix(in srgb, var(--muted-fg) 60%, transparent); border-radius: 4px; }
 .box.on { border-color: transparent; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); }
+.box.none { visibility: hidden; }
+/* told apart before they are picked together: a long one wraps */
+.reply.boxed { padding-block: 7.5px; }
+.reply.boxed .label { white-space: normal; overflow-wrap: anywhere; }
 .confirm { align-self: flex-start; margin-top: 2px; }
 .confirm:disabled:hover { opacity: .45; }
 /* several picks need the width: they take a line of their own, whole */

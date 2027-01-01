@@ -534,6 +534,7 @@ function Detail({
   openNote,
   quick,
   answers,
+  drafts,
   onAnswer,
   onUndo,
   onOpenChat,
@@ -545,6 +546,8 @@ function Detail({
   /** The answer given from this panel, while it waits out its undo delay, leaves, or is refused. */
   quick: QuickState | undefined
   answers: Answer[] | undefined
+  /** What was picked and not confirmed, by question: it outlives the card, which a fold takes away. */
+  drafts: Record<string, Picked>
   onAnswer: (answers: Answer[]) => void
   onUndo: () => void
   onOpenChat: () => void
@@ -585,7 +588,8 @@ function Detail({
     )
   )
   const givenFor = (at: number) =>
-    answers?.find((answer) => answer.question === plainText(decisions[at]!.question))?.picked
+    answers?.find((answer) => answer.question === plainText(decisions[at]!.question))?.picked ??
+    drafts[plainText(decisions[at]!.question)]
   const [typed, setTyped] = useState<Record<number, string>>(() =>
     Object.fromEntries(decisions.flatMap((_, at) => (givenFor(at) ? [[at, givenFor(at)!.own]] : [])))
   )
@@ -593,6 +597,11 @@ function Detail({
   const [ticked, setTicked] = useState<Record<number, readonly number[]>>(() =>
     Object.fromEntries(decisions.flatMap((_, at) => (givenFor(at) ? [[at, givenFor(at)!.places]] : [])))
   )
+  useEffect(() => {
+    decisions.forEach((decision, at) => {
+      if (decision.multi) drafts[plainText(decision.question)] = pickedAt(at)
+    })
+  }, [ticked, typed])
   const pickedAt = (index: number): Picked => ({ places: ticked[index] ?? [], own: typed[index] ?? '' })
   const [reopened, setReopened] = useState<number | null>(null)
   const replyAt = (index: number): string | undefined => {
@@ -619,6 +628,7 @@ function Detail({
   const several = openIndex !== null && decisions[openIndex]!.multi ? openIndex : null
   const severalReply = several === null ? '' : pickedReply(decisions[several]!, pickedAt(several))
   const severalSends = several !== null && decisions.every((_, at) => at === several || held[at] !== undefined)
+  const othersHeld = decisions.some((_, at) => at !== several && held[at] !== undefined)
   /** What is answered so far, the open question's picks as they stand now. */
   const soFar = (): Record<number, string> => {
     if (several === null) return held
@@ -632,6 +642,13 @@ function Detail({
   }
   // after a pick the keyboard lands on what comes next: the next question, or Undo once all is answered
   const rootRef = useRef<HTMLDivElement | null>(null)
+  // the chat button is at the top of the card, what it could not open is said at its end
+  const noteRef = useRef<HTMLParagraphElement | null>(null)
+  useEffect(() => {
+    if (!openNote) return
+    const settled = setTimeout(() => noteRef.current?.scrollIntoView({ block: 'nearest' }), REVEAL_MS)
+    return () => clearTimeout(settled)
+  }, [openNote, state?.status])
   const [focusNext, setFocusNext] = useState<'open' | 'undo' | null>(null)
   useEffect(() => {
     if (!focusNext) return
@@ -728,11 +745,12 @@ function Detail({
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
-  const heldCount = Object.keys(held).length
   const pendingLabel = (answers ?? []).map((answer) => answer.reply).join(', ')
   // several replies are already listed above it: the line only says they are leaving
   const leaves =
-    (answers?.length ?? 0) > 1 || answers?.[0]?.picked ? strings.answersLeave : strings.answerLeaves(pendingLabel)
+    (answers?.length ?? 0) > 1 || (answers?.[0]?.picked?.places.length ?? 0) > 1
+      ? strings.answersLeave
+      : strings.answerLeaves(pendingLabel)
   // no Send button: the last pick is the answer; Undo stands in its place while it waits
   const submit =
     quick === 'pending'
@@ -744,7 +762,12 @@ function Detail({
         ? html`<p class="pending">${strings.sending}</p>`
         : failed && canAnswer && Object.keys(soFar()).length && !severalSends
           ? html`<button class="answer" onClick=${sendSoFar}>${strings.sendAgain}</button>`
-          : canAnswer && decisions.length > 1 && heldCount > 0 && openIndex !== null && reopened === null
+          : canAnswer &&
+              decisions.length > 1 &&
+              othersHeld &&
+              openIndex !== null &&
+              (reopened === null || several !== null) &&
+              !(severalSends && severalReply)
             ? html`<button class="quiet" onClick=${sendSoFar}>${strings.sendNow}</button>`
             : null
   // opening the chat and setting the card aside live in its corner, beside its age: the row under it is the answer's
@@ -755,15 +778,16 @@ function Detail({
       : failed
         ? html`<p class="note error" role="alert">${failed}</p>`
         : null
+  const note = openNote ? html`<p class="note error" role="status" ref=${noteRef}>${openNote}</p>` : null
   if (!state || state.status === 'loading')
     return html`<div class="detail">
       <div class="skeleton small" role="status" aria-label=${strings.loadingItem}></div>
-      ${actions}
+      ${actions}${note}
     </div>`
   if (state.status === 'failed')
     return html`<div class="detail">
       <p class="note error" role="alert">${strings.unreadableContent(state.reason)}</p>
-      ${actions}
+      ${actions}${note}
     </div>`
   const { detail } = state
   const asks = detail.decisions.length > 0
@@ -858,7 +882,7 @@ function Detail({
                               ${
                                 isOpen
                                   ? html`<button
-                                      class=${`reply${chosen ? ' chosen' : ''}`}
+                                      class=${`reply${chosen ? ' chosen' : ''}${boxed ? ' boxed' : ''}`}
                                       role=${boxed ? 'checkbox' : undefined}
                                       aria-checked=${boxed ? chosen : undefined}
                                       aria-pressed=${boxed ? undefined : chosen}
@@ -878,7 +902,7 @@ function Detail({
                               ? html`<li class="other">
                                   <label class="reply">
                                     <span class=${keyClass} aria-hidden="true">${replies.length + 1}</span>
-                                    ${boxed ? box(Boolean(typed[index]?.trim())) : null}
+                                    ${boxed ? html`<span class="box none"></span>` : null}
                                     ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
                                     ${
                                       typed[index]?.trim() && !boxed
@@ -919,11 +943,7 @@ function Detail({
             : null
       }
       ${detail.moreDecisions ? html`<p class="muted small">${strings.moreQuestions(detail.moreDecisions)}</p>` : null}
-      ${
-        asks
-          ? html`${actions} ${sentNote} ${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`
-          : null
-      }
+      ${asks ? html`${actions} ${sentNote} ${note}` : null}
     </section>
     ${
       detail.explanation
@@ -948,7 +968,7 @@ function Detail({
           </div>`
         : null
     }
-    ${asks ? null : html`${actions}${openNote ? html`<p class="note error" role="status">${openNote}</p>` : null}`}
+    ${asks ? null : html`${actions}${note}`}
     <${PullRequests} prs=${item.prs} />
     ${
       detail.description
@@ -1020,6 +1040,7 @@ function Row({
   fresh,
   quick,
   answers,
+  drafts,
   selected,
   onToggle,
   onOpenChat,
@@ -1042,6 +1063,7 @@ function Row({
   fresh: boolean
   quick: QuickState | undefined
   answers: Answer[] | undefined
+  drafts: Record<string, Picked>
   selected: boolean
   onToggle: () => void
   onOpenChat: () => void
@@ -1217,6 +1239,7 @@ function Row({
         openNote=${openNote}
         quick=${quick}
         answers=${answers}
+        drafts=${drafts}
         onAnswer=${onAnswer}
         onUndo=${onUndo}
         onOpenChat=${onOpenChat}
@@ -1235,6 +1258,7 @@ type RowActions = {
   fresh: (item: BotItem) => boolean
   quick: (item: BotItem) => QuickState | undefined
   answers: (item: BotItem) => Answer[] | undefined
+  drafts: (item: BotItem) => Record<string, Picked>
   onQuick: (item: BotItem, answers?: Answer[]) => void
   onUndo: (item: BotItem) => void
   selected: string | null
@@ -1289,6 +1313,7 @@ function Group({
                     fresh=${actions.fresh(item)}
                     quick=${actions.quick(item)}
                     answers=${actions.answers(item)}
+                    drafts=${actions.drafts(item)}
                     selected=${actions.selected === itemKey(item)}
                     onToggle=${() => actions.onToggle(item)}
                     onOpenChat=${() => actions.onOpenChat(item)}
@@ -1389,14 +1414,15 @@ export function App() {
   // a reply from the row leaves after a few seconds, so a slip of the finger can still be taken back
   const [quick, setQuick] = useState<Record<string, QuickState>>({})
   const [quickAnswers, setQuickAnswers] = useState<Record<string, Answer[]>>({})
+  const drafts = useRef<Record<string, Record<string, Picked>>>({})
   const quickKey = (item: BotItem) => `${itemKey(item)}:${item.questionId ?? ''}`
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const [announce, setAnnounce] = useState<{ text: string; failed: boolean } | null>(null)
-  function say(text: string, failed = false, stays = failed): void {
+  function say(text: string, failed = false): void {
     const said = { text, failed }
     setAnnounce(said)
     // a refusal stays until the next answer: its card may have left the list
-    if (!stays) setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
+    if (!failed) setTimeout(() => setAnnounce((current) => (current === said ? null : current)), 6_000)
   }
   /** The row's one gesture sends the recommended reply; the card sends what was picked for each question. */
   function quickAnswer(item: BotItem, answers?: Answer[]): void {
@@ -1450,6 +1476,7 @@ export function App() {
       if (!answer.sent) refused(answer.reason ?? t().panel.notSent)
       else {
         setQuick((all) => ({ ...all, [key]: 'sent' }))
+        delete drafts.current[key]
         // an unfolded card says it is sent itself
         if (latest.current.expanded !== itemKey(item))
           say(
@@ -1532,12 +1559,10 @@ export function App() {
     }
   }
 
-  /** Said in the card when it is unfolded, else under the header: the shortcut also works on a folded row. */
+  /** Said in the card, which the shortcut may have left folded: it unfolds, unless the person went to another one since. */
   function notOpened(item: BotItem, text: string): void {
-    if (latest.current.expanded === itemKey(item)) {
-      setOpenNote({ key: itemKey(item), text })
-      setAnnounce((current) => (current?.text === text ? null : current))
-    } else say(text, true, false)
+    if (expanded !== itemKey(item) && latest.current.expanded === expanded) void toggleItem(item)
+    setOpenNote({ key: itemKey(item), text })
   }
 
   async function snooze(item: BotItem, until: number | null): Promise<void> {
@@ -1798,6 +1823,7 @@ export function App() {
                   fresh: isFresh,
                   quick: (item: BotItem) => quick[quickKey(item)],
                   answers: (item: BotItem) => quickAnswers[quickKey(item)],
+                  drafts: (item: BotItem) => (drafts.current[quickKey(item)] ??= {}),
                   onQuick: quickAnswer,
                   onUndo: undoQuick,
                   selected,

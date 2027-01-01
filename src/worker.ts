@@ -317,7 +317,7 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
 }
 
 /**
- * The bot's Home Chat shown in Orca, or false when it has none open. Its workspace opens on the tab
+ * The bot's Home Chat shown in Orca, or false when it is not open there. Its workspace opens on the tab
  * last used there, so on this computer `orca bot chats open --focus` then picks the chat's own tab. An
  * Orca too old for that command stays on the workspace, as does a paired server, whose tabs are not
  * this window's.
@@ -339,16 +339,27 @@ async function openHomeChat(
   )?.id
   if (typeof home !== 'string') return false
   const workspaceId = agents.find((agent) => agent.orcaSessionId === home)?.worktreeId
-  const shown = typeof workspaceId === 'string'
-  if (shown) await show(workspaceId)
-  if (environment) return shown
-  return cli<{ focused?: unknown }>(
-    runner,
-    onServer(['bot', 'chats', 'open', home, '--bot', bot, '--focus'], null)
-  ).then(
-    ({ focused }) => shown || focused === true,
-    () => shown
-  )
+  let refusal: unknown
+  const shown =
+    typeof workspaceId === 'string' &&
+    (await show(workspaceId).then(
+      () => true,
+      (error: unknown) => {
+        refusal = error
+        return false
+      }
+    ))
+  const focused =
+    environment === null &&
+    (await cli<{ focused?: unknown }>(
+      runner,
+      onServer(['bot', 'chats', 'open', home, '--bot', bot, '--focus'], null)
+    ).then(
+      (answer) => answer.focused === true,
+      () => false
+    ))
+  if (!shown && !focused && refusal) throw refusal
+  return shown || focused
 }
 
 type ListedAgent = { orcaSessionId?: unknown; worktreeId?: unknown }
@@ -356,7 +367,7 @@ type ListedAgent = { orcaSessionId?: unknown; worktreeId?: unknown }
 /**
  * The chat's workspace shown in Orca, where the person answers: a group's home for a chat of its
  * room, where Orca opens the room, else the workspace `orca agent list` names for the chat. A chat
- * that list does not name is closed: the Home Chat of the bot that raised the item opens instead. A
+ * that list does not name is closed, or runs with no tab: the Home Chat of the bot that raised the item opens instead. A
  * chat of a bot on a paired server is listed by that server (`--environment`), and opened here.
  */
 export async function openChat(
