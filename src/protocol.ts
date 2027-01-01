@@ -20,7 +20,10 @@ export type BotItem = {
   questionId: string | null
   /** How many images the bot attached to that question: the row says so before it is answered. */
   images: number
-  /** The reply the bot recommends when it asks one question: what the row offers in one gesture. */
+  /**
+   * The reply the bot recommends when it asks one question: what the row offers in one gesture. Null
+   * for a question that accepts several replies, which one reply would only answer in part.
+   */
   quickReply: { question: string; label: string } | null
   /** When an answer to that question left this panel, while the bot has not taken it yet. */
   answeredAt: number | null
@@ -68,11 +71,14 @@ export type ImageSize = { width: number; height: number }
 /** An image as the panel receives it: a data URL, and the size of what it holds, smaller than the file's once shrunk. */
 export type SentImage = ImageSize & { src: string }
 
+/** One question the bot asks, with the replies it offers; `multi` when it accepts several of them. */
+export type Decision = { question: string; replies: { label: string; recommended: boolean }[]; multi?: true }
+
 export type ItemDetail = {
   /** The event of the question this was read with, null without one: replies answer that question only. */
   questionId: string | null
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
-  decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
+  decisions: Decision[]
   /** Questions past the fifth, left to the chat. */
   moreDecisions: number
   /**

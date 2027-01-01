@@ -232,7 +232,8 @@ export async function imageOf(
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
-const MAX_REPLY = 1000
+/** Room for every option of a question that accepts several (8 of 150 characters in Orca) and 1000 of the person's words. */
+const MAX_REPLY = 2500
 // control characters would break the bot's reading of the message, or pass for a new line of it
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 

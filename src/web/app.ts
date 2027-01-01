@@ -16,27 +16,21 @@ import {
   focusedItem,
   isSnoozed,
   moreLabel,
+  pickedReply,
   prSummary,
+  shownReplies,
   snoozeChoices,
   type BotChip,
   type Choices,
   type GroupChip,
   type GroupKey,
   type GroupView,
+  type Picked,
   type ShownBoard
 } from './view'
 
 const REFRESH_EVERY_MS = 3 * 60_000
 const SEEN_KEY = 'seen'
-/** The replies a question lists before it points to the chat for the rest. */
-const MAX_REPLIES = 5
-/** The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's order. */
-function shownReplies<Reply extends { recommended: boolean }>(replies: Reply[]): Reply[] {
-  return [...replies.filter((reply) => reply.recommended), ...replies.filter((reply) => !reply.recommended)].slice(
-    0,
-    MAX_REPLIES
-  )
-}
 /** How long a reply sent from a row can still be taken back. */
 const UNDO_MS = 4_000
 const FIRST_READ_RETRIES = 3
@@ -590,7 +584,16 @@ function Detail({
       })
     )
   )
-  const [typed, setTyped] = useState<Record<number, string>>({})
+  const givenFor = (at: number) =>
+    answers?.find((answer) => answer.question === plainText(decisions[at]!.question))?.picked
+  const [typed, setTyped] = useState<Record<number, string>>(() =>
+    Object.fromEntries(decisions.flatMap((_, at) => (givenFor(at) ? [[at, givenFor(at)!.own]] : [])))
+  )
+  // per question that accepts several replies, the ones ticked, by their place: kept once answered, to change them
+  const [ticked, setTicked] = useState<Record<number, readonly number[]>>(() =>
+    Object.fromEntries(decisions.flatMap((_, at) => (givenFor(at) ? [[at, givenFor(at)!.places]] : [])))
+  )
+  const pickedAt = (index: number): Picked => ({ places: ticked[index] ?? [], own: typed[index] ?? '' })
   const [reopened, setReopened] = useState<number | null>(null)
   const replyAt = (index: number): string | undefined => {
     if (given && answers)
@@ -602,8 +605,31 @@ function Detail({
   const openIndex = open >= 0 ? open : null
   const answersOf = (replies: Record<number, string>): Answer[] =>
     decisions.flatMap((decision, index) =>
-      replies[index] ? [{ question: plainText(decision.question), reply: replies[index]! }] : []
+      replies[index]
+        ? [
+            {
+              question: plainText(decision.question),
+              reply: replies[index]!,
+              ...(decision.multi ? { picked: pickedAt(index) } : {})
+            }
+          ]
+        : []
     )
+  // the open question when it accepts several replies: its picks wait for a press, which moves on or sends
+  const several = openIndex !== null && decisions[openIndex]!.multi ? openIndex : null
+  const severalReply = several === null ? '' : pickedReply(decisions[several]!, pickedAt(several))
+  const severalSends = several !== null && decisions.every((_, at) => at === several || held[at] !== undefined)
+  /** What is answered so far, the open question's picks as they stand now. */
+  const soFar = (): Record<number, string> => {
+    if (several === null) return held
+    const { [several]: _before, ...others } = held
+    return severalReply ? { ...others, [several]: severalReply } : others
+  }
+  function sendSoFar(): void {
+    const replies = soFar()
+    setHeld(replies)
+    onAnswer(answersOf(replies))
+  }
   // after a pick the keyboard lands on what comes next: the next question, or Undo once all is answered
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [focusNext, setFocusNext] = useState<'open' | 'undo' | null>(null)
@@ -621,7 +647,7 @@ function Detail({
   function hold(index: number, reply: string): void {
     const next = { ...held, [index]: reply }
     setHeld(next)
-    setTyped((all) => ({ ...all, [index]: '' }))
+    if (!decisions[index]!.multi) setTyped((all) => ({ ...all, [index]: '' }))
     setReopened(null)
     // the last open question answered: the whole answer leaves, with a few seconds to take it back
     if (decisions.every((_, at) => next[at] !== undefined)) {
@@ -629,7 +655,17 @@ function Detail({
       setFocusNext('undo')
     } else setFocusNext('open')
   }
+  function tick(index: number, place: number): void {
+    setTicked((all) => {
+      const places = all[index] ?? []
+      return { ...all, [index]: places.includes(place) ? places.filter((one) => one !== place) : [...places, place] }
+    })
+  }
   function holdOwn(index: number): void {
+    if (index === several) {
+      if (severalReply) hold(index, severalReply)
+      return
+    }
     const words = typed[index]?.trim()
     const recommended = decisions[index]?.replies.find((reply) => reply.recommended)
     if (words) hold(index, words)
@@ -637,6 +673,8 @@ function Detail({
   }
   function change(index: number): void {
     if (quick === 'pending') onUndo()
+    // picks changed and left unconfirmed must not leave with the next answer: that question asks again
+    if (several !== null && held[several] !== severalReply) setHeld(({ [several]: _unconfirmed, ...others }) => others)
     setReopened(index)
     setFocusNext('open')
   }
@@ -666,20 +704,22 @@ function Detail({
       }}
     />`
   // the digits answer the open question, as the keycaps beside its replies promise; the next digit writes your own
-  const latestAsk = useRef({ decisions, openIndex, hold })
-  latestAsk.current = { decisions, openIndex, hold }
+  const latestAsk = useRef({ decisions, openIndex, hold, tick })
+  latestAsk.current = { decisions, openIndex, hold, tick }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { decisions: asked, openIndex: at, hold: answer } = latestAsk.current
+      const { decisions: asked, openIndex: at, hold: answer, tick: toggleReply } = latestAsk.current
       const target = event.target as HTMLElement
       if (at === null || event.defaultPrevented || event.repeat || isViewingImage()) return
       if (rootRef.current?.closest('[inert]')) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return
       if (target.closest('input, textarea, select, [role="menu"]')) return
       const digit = Number(event.key)
-      const replies = shownReplies(asked[at]!.replies)
+      const replies = shownReplies(asked[at]!)
       if (!replies.length) return
-      if (digit <= replies.length) answer(at, plainText(replies[digit - 1]!.label))
+      const reply = replies[digit - 1]
+      if (reply && asked[at]!.multi) toggleReply(at, reply.place)
+      else if (reply) answer(at, reply.label)
       else if (digit === replies.length + 1)
         rootRef.current?.querySelector<HTMLInputElement>(`input[data-own="${at}"]`)?.focus()
       else return
@@ -691,7 +731,8 @@ function Detail({
   const heldCount = Object.keys(held).length
   const pendingLabel = (answers ?? []).map((answer) => answer.reply).join(', ')
   // several replies are already listed above it: the line only says they are leaving
-  const leaves = (answers?.length ?? 0) > 1 ? strings.answersLeave : strings.answerLeaves(pendingLabel)
+  const leaves =
+    (answers?.length ?? 0) > 1 || answers?.[0]?.picked ? strings.answersLeave : strings.answerLeaves(pendingLabel)
   // no Send button: the last pick is the answer; Undo stands in its place while it waits
   const submit =
     quick === 'pending'
@@ -701,10 +742,10 @@ function Detail({
         </p>`
       : quick === 'sending'
         ? html`<p class="pending">${strings.sending}</p>`
-        : failed && canAnswer && heldCount
-          ? html`<button class="answer" onClick=${() => onAnswer(answersOf(held))}>${strings.sendAgain}</button>`
+        : failed && canAnswer && Object.keys(soFar()).length && !severalSends
+          ? html`<button class="answer" onClick=${sendSoFar}>${strings.sendAgain}</button>`
           : canAnswer && decisions.length > 1 && heldCount > 0 && openIndex !== null && reopened === null
-            ? html`<button class="quiet" onClick=${() => onAnswer(answersOf(held))}>${strings.sendNow}</button>`
+            ? html`<button class="quiet" onClick=${sendSoFar}>${strings.sendNow}</button>`
             : null
   // opening the chat and setting the card aside live in its corner, beside its age: the row under it is the answer's
   const actions = submit ? html`<div class="actions">${submit}</div>` : null
@@ -757,7 +798,7 @@ function Detail({
               const isOpen = index === openIndex
               // an answered question folds to one line, and stays one press away from a change
               if (!isOpen && reply !== undefined)
-                return html`<div class="answered-line">
+                return html`<div class=${`answered-line${decision.multi ? ' several' : ''}`}>
                     ${
                       canAnswer || quick === 'pending'
                         ? html`<button class="answered" onClick=${() => change(index)} title=${strings.change}>
@@ -778,17 +819,28 @@ function Detail({
               if (!isOpen && (canAnswer || given))
                 return html`<p class="upcoming">${number}${plainText(decision.question)}</p>`
               const keyClass = `k tabular${isOpen ? ' key' : ''}`
-              const replies = shownReplies(decision.replies)
+              const replies = shownReplies(decision)
+              const boxed = isOpen && decision.multi
+              const box = (on: boolean) =>
+                html`<span class=${`box${on ? ' on' : ''}`} aria-hidden="true"
+                  >${on ? html`<${Icon} name="check" size=${10} />` : null}</span
+                >`
               return html`<div class=${`ask-block${isOpen ? ' open' : ''}`}>
                 <p class="q">${number}<${InlineText} parts=${parseInline(decision.question)} /></p>
                 ${lone ? images : null}
+                ${boxed ? html`<p class="muted small" id=${`several-${domId(item)}`}>${strings.severalAllowed}</p>` : null}
                 ${
                   replies.length
-                    ? html`<ol class="replies" aria-label=${plainText(decision.question)}>
+                    ? html`<ol
+                          class="replies"
+                          aria-label=${plainText(decision.question)}
+                          aria-describedby=${boxed ? `several-${domId(item)}` : undefined}
+                        >
                           ${replies.map((option, at) => {
-                            const label = plainText(option.label)
-                            const chosen = reply === label
+                            const { label, place } = option
+                            const chosen = boxed ? pickedAt(index).places.includes(place) : reply === label
                             const inner = html`<span class=${keyClass} aria-hidden="true">${at + 1}</span>
+                              ${boxed ? box(chosen) : null}
                               <span class="label" title=${label}>${label}</span>
                               ${
                                 option.recommended
@@ -801,15 +853,17 @@ function Detail({
                                     /></span>`
                                   : null
                               }
-                              ${chosen ? html`<span class="picked"><${Icon} name="check" size=${13} /></span>` : null}`
+                              ${chosen && !boxed ? html`<span class="picked"><${Icon} name="check" size=${13} /></span>` : null}`
                             return html`<li class=${option.recommended ? 'recommended' : ''}>
                               ${
                                 isOpen
                                   ? html`<button
                                       class=${`reply${chosen ? ' chosen' : ''}`}
-                                      aria-pressed=${chosen}
+                                      role=${boxed ? 'checkbox' : undefined}
+                                      aria-checked=${boxed ? chosen : undefined}
+                                      aria-pressed=${boxed ? undefined : chosen}
                                       aria-keyshortcuts=${String(at + 1)}
-                                      onClick=${() => hold(index, label)}
+                                      onClick=${() => (boxed ? tick(index, place) : hold(index, label))}
                                     >
                                       ${inner}
                                     </button>`
@@ -824,9 +878,10 @@ function Detail({
                               ? html`<li class="other">
                                   <label class="reply">
                                     <span class=${keyClass} aria-hidden="true">${replies.length + 1}</span>
+                                    ${boxed ? box(Boolean(typed[index]?.trim())) : null}
                                     ${ownInput(index, strings.ownAnswer, strings.writeOwn)}
                                     ${
-                                      typed[index]?.trim()
+                                      typed[index]?.trim() && !boxed
                                         ? html`<button
                                             class="enter"
                                             onClick=${() => holdOwn(index)}
@@ -841,7 +896,18 @@ function Detail({
                               : null
                           }
                         </ol>
-                        ${decision.replies.length > MAX_REPLIES ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - MAX_REPLIES)}</p>` : null}`
+                        ${decision.replies.length > replies.length ? html`<p class="muted small">${strings.moreReplies(decision.replies.length - replies.length)}</p>` : null}
+                        ${
+                          boxed
+                            ? html`<button
+                                class="answer confirm"
+                                disabled=${!severalReply}
+                                onClick=${() => hold(index, severalReply)}
+                              >
+                                ${severalSends ? (lone ? strings.send(null) : strings.sendAnswers) : strings.next}
+                              </button>`
+                            : null
+                        }`
                     : isOpen
                       ? ownInput(index, strings.yourAnswer, strings.write, 'own')
                       : html`<p class="free muted">${strings.freeAnswer}</p>`
@@ -1162,7 +1228,8 @@ function Row({
 
 /** An answer given from the panel: waiting out its undo delay, under way, gone, or refused with why. */
 type QuickState = 'pending' | 'sending' | 'sent' | { error: string }
-type Answer = { question: string; reply: string }
+/** One answer; `picked` keeps what makes up the reply to a question that accepts several, to change it. */
+type Answer = { question: string; reply: string; picked?: Picked }
 
 type RowActions = {
   fresh: (item: BotItem) => boolean
@@ -1378,7 +1445,7 @@ export function App() {
         number: item.number,
         bot: item.bot,
         server: item.server,
-        answers
+        answers: answers.map(({ question, reply }) => ({ question, reply }))
       })
       if (!answer.sent) refused(answer.reason ?? t().panel.notSent)
       else {
@@ -1461,7 +1528,7 @@ export function App() {
       if (answer.opened) setOpenNote(null)
       else notOpened(item, answer.reason ?? t().panel.chatNotOpened)
     } catch (failure) {
-      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
+      notOpened(item, failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -1482,7 +1549,7 @@ export function App() {
       // set aside, it leaves its group: fold it rather than follow it to Snoozed
       if (until !== null) setExpanded(null)
     } catch (failure) {
-      notOpened(item, failure instanceof Error ? failure.message : String(failure))
+      setOpenNote({ key: itemKey(item), text: failure instanceof Error ? failure.message : String(failure) })
     }
   }
 
@@ -1539,13 +1606,6 @@ export function App() {
     return () => {
       clearInterval(timer)
       clearTimeout(retry.current)
-    }
-    /** Said in the card when it is unfolded, else under the header: the shortcut also works on a folded row. */
-    function notOpened(item: BotItem, text: string): void {
-      if (latest.current.expanded === itemKey(item)) {
-        setOpenNote({ key: itemKey(item), text })
-        setAnnounce((current) => (current?.text === text ? null : current))
-      } else say(text, true, false)
     }
   }, [])
 

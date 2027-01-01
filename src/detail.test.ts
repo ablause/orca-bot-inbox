@@ -55,6 +55,26 @@ test('the decision comes first: every question with its replies, the recommended
   assert.equal(detail.description, raw.item.description)
 })
 
+test('a question keeps whether it accepts several replies, which needs replies to pick', () => {
+  const replies = [{ label: 'Beans' }, { label: 'Kale' }]
+  const { decisions } = toItemDetail({
+    item: {
+      question: {
+        text: 'Q',
+        decisions: [
+          { question: 'Which seeds?', replies, multi: true },
+          { question: 'Which bed?', replies },
+          { question: 'Why?', replies: [], multi: true }
+        ]
+      }
+    }
+  })
+  assert.deepEqual(
+    decisions.map((decision) => decision.multi),
+    [true, undefined, undefined]
+  )
+})
+
 test('the history skips what is already shown above and status changes that change nothing', () => {
   assert.deepEqual(toItemDetail(raw).history, [
     { at: 4, who: 'owner', text: 'Oui, vas-y' },

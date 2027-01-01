@@ -183,6 +183,14 @@ html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .k.key { border-color: var(--border); }
 .reply:focus-visible, .own:focus-visible, .enter:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .other .reply { cursor: text; }
+/* a question that accepts several replies: a box per reply, as Orca draws them, and a button that ends the picking */
+.box { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border: 1px solid color-mix(in srgb, var(--muted-fg) 60%, transparent); border-radius: 4px; }
+.box.on { border-color: transparent; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); }
+.confirm { align-self: flex-start; margin-top: 2px; }
+.confirm:disabled:hover { opacity: .45; }
+/* several picks need the width: they take a line of their own, whole */
+.several .answered { flex-wrap: wrap; row-gap: 0; padding-block: 5px; }
+.several .ar { order: 1; flex: 0 0 100%; max-width: none; padding-left: 21px; white-space: normal; overflow-wrap: anywhere; }
 .other .reply:focus-within { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .enter { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
 .answered-line { margin: 0 -8px; }

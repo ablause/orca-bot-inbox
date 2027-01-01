@@ -314,6 +314,19 @@ test('an answer goes to the chat that owns the item, only while the item still w
   })
 })
 
+test('every option of a question that accepts several reaches the bot, with a long reply of your own', async () => {
+  const { answerItem } = await import('./worker')
+  let body = ''
+  const runner = async (args: string[]) => {
+    if (args[0] === 'orchestration') body = args[args.indexOf('--body') + 1]!
+    return envelope({ item: { status: 'needs_you', title: 'T', owner: { name: 'Cofounder' } } })
+  }
+  const options = Array.from({ length: 8 }, (_, at) => `${at}${'x'.repeat(149)}`)
+  const reply = [...options, 'y'.repeat(1000)].join(', ')
+  assert.deepEqual(await answerItem(runner, 62, [{ question: 'Q', reply }]), { sent: true, question: '' })
+  assert.ok(body.includes(reply))
+})
+
 test('a question already answered from here is not answered twice, and a new question can be', async () => {
   const { answerItem } = await import('./worker')
   let question = 'e1066'
