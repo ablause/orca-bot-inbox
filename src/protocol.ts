@@ -128,7 +128,7 @@ declare module 'orca' {
       input: { number: number; bot: string; server: string | null; questionId: string | null; index: number }
       output: { image: SentImage | null }
     }
-    /** Shows the bot's workspace holding this chat, or the bot's Home Chat once this one is closed. */
+    /** Shows this chat, running or closed, or the bot's Home Chat when Orca cannot open it. */
     'chat.open': {
       input: { chatId: string; bot: string; server: string | null }
       output: { opened: boolean; reason?: string }

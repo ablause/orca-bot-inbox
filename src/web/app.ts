@@ -1595,20 +1595,35 @@ export function App() {
     if (latest.current.expanded === itemKey(item)) markSeen({ ...item, ...asked })
   }
 
+  const chatPresses = useRef(0)
+  const chatSaid = useRef('')
   async function openChat(item: BotItem): Promise<void> {
     if (!item.chatId) return
+    // a later press has the last word
+    const press = ++chatPresses.current
+    setAnnounce((current) => (current && current.text === chatSaid.current ? null : current))
     try {
       const answer = await orca.plugin.request('chat.open', { chatId: item.chatId, bot: item.bot, server: item.server })
+      if (press !== chatPresses.current) return
       if (answer.opened) setOpenNote(null)
       else notOpened(item, answer.reason ?? t().panel.chatNotOpened)
     } catch (failure) {
-      notOpened(item, failure instanceof Error ? failure.message : String(failure))
+      if (press === chatPresses.current) notOpened(item, failure instanceof Error ? failure.message : String(failure))
     }
   }
 
-  /** Said in the card, which the shortcut may have left folded: it unfolds, unless the person went to another one since. */
+  /** Said in the card, which the shortcut may have left folded: it unfolds. Under the header once the person left it. */
   function notOpened(item: BotItem, text: string): void {
-    if (expanded !== itemKey(item) && latest.current.expanded === expanded) void toggleItem(item)
+    const sayChat = (said: string) => {
+      chatSaid.current = said
+      say(said, true)
+    }
+    if (!latest.current.board?.items.some((other) => itemKey(other) === itemKey(item))) return sayChat(text)
+    const now = latest.current.expanded
+    if (now !== itemKey(item)) {
+      if (now !== expanded) return sayChat(text)
+      void toggleItem(item)
+    }
     setOpenNote({ key: itemKey(item), text })
   }
 
@@ -1745,8 +1760,9 @@ export function App() {
       else if (key === 'ArrowRight' && open !== itemKey(item)) void toggleItem(item)
       else if ((key === 'ArrowLeft' || key === 'Escape') && open === itemKey(item)) void toggleItem(item)
       else if (key === 'r' && item.status === 'needs_you') void snooze(item, snoozeChoices(Date.now())[0]!.until)
-      else if (key === 'c' && item.chatId) void openChat(item)
-      else return
+      else if (key === 'c' && item.chatId) {
+        if (!event.repeat) void openChat(item)
+      } else return
       event.preventDefault()
     }
     // a click elsewhere ends the keyboard selection, so Enter goes back to unfolding

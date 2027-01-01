@@ -125,7 +125,8 @@ const en = {
   questionChanged: (bot: string) => `Nothing was sent: ${bot} has changed its question. Answer the new one.`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   noChatToOpen: (bot: string) =>
-    `Neither this chat nor ${bot}'s Home Chat is open in Orca. Open ${bot} from Orca's sidebar.`,
+    `Orca could open neither this chat nor ${bot}'s Home Chat. Open ${bot} from Orca's sidebar.`,
+  chatSlow: 'Orca is taking too long to open this chat. It may still show up; if not, try again.',
   computerUnknown: (bot: string) =>
     `The panel did not say which computer ${bot} is on, so nothing was read or sent. Close it and open it again.`,
   notSentTo: (bot: string, server: string, cause: string) =>
@@ -354,7 +355,8 @@ const fr: Strings = {
   questionChanged: (bot) => `Rien n'a été envoyé : ${bot} a changé sa question. Réponds à la nouvelle.`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   noChatToOpen: (bot) =>
-    `Ni ce chat ni le Home Chat de ${bot} ne sont ouverts dans Orca. Ouvre ${bot} depuis la barre latérale d'Orca.`,
+    `Orca n'a pu ouvrir ni ce chat ni le Home Chat de ${bot}. Ouvre ${bot} depuis la barre latérale d'Orca.`,
+  chatSlow: "Orca met trop de temps à ouvrir ce chat. Il peut encore s'afficher ; sinon, réessaie.",
   computerUnknown: (bot) =>
     `Le panneau n'a pas dit sur quel ordinateur se trouve ${bot} : rien n'a été lu ni envoyé. Ferme-le puis rouvre-le.`,
   notSentTo: (bot, server, cause) =>
@@ -569,7 +571,8 @@ const ko: Strings = {
   questionChanged: (bot) => `답변을 보내지 않았습니다. ${bot}의 질문이 바뀌었습니다. 새 질문에 답하세요.`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   noChatToOpen: (bot) =>
-    `이 채팅도 ${bot}의 Home Chat도 Orca에 열려 있지 않습니다. Orca 사이드바에서 ${bot}을(를) 여세요.`,
+    `Orca에서 이 채팅도 ${bot}의 Home Chat도 열지 못했습니다. Orca 사이드바에서 ${bot}을(를) 여세요.`,
+  chatSlow: 'Orca에서 채팅을 여는 데 시간이 너무 오래 걸립니다. 곧 열릴 수도 있으니, 열리지 않으면 다시 시도하세요.',
   computerUnknown: (bot) =>
     `패널에서 ${bot} 봇이 어느 컴퓨터에 있는지 알려 주지 않아 아무것도 읽거나 보내지 않았습니다. 패널을 닫았다가 다시 여세요.`,
   notSentTo: (bot, server, cause) =>
@@ -784,7 +787,8 @@ const zhTW: Strings = {
   noLongerNeedsYou: '這件事已經不需要你回答',
   questionChanged: (bot) => `沒有送出：${bot} 換了問題，請回答新的問題。`,
   alreadyAnswered: (bot) => `你已經回答過，${bot} 還沒讀到`,
-  noChatToOpen: (bot) => `這個對話和 ${bot} 的 Home Chat 在 Orca 裡都沒有打開。請從 Orca 側邊欄打開 ${bot}。`,
+  noChatToOpen: (bot) => `Orca 打不開這個對話，也打不開 ${bot} 的 Home Chat。請從 Orca 側邊欄打開 ${bot}。`,
+  chatSlow: 'Orca 打開這個對話花了太久時間。它可能稍後才出現；如果沒有，請再試一次。',
   computerUnknown: (bot) => `面板不知道 ${bot} 在哪台電腦，所以沒有讀取也沒有送出。請關掉面板再打開。`,
   notSentTo: (bot, server, cause) => `沒有送出：讀不到 ${server} 上的項目，${bot} 在那台電腦（${cause}）。`,
   readingYourAnswer: (bot, time) => `${bot} 讀你 ${time} 送出的回答`,
