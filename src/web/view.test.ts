@@ -6,11 +6,14 @@ import {
   DEFAULT_OPEN,
   fittedSize,
   focusedItem,
+  isSecondClick,
   moreLabel,
   NEEDS_YOU_CAP,
+  pickedReply,
   prSummary,
   ROW_CAP,
   shownImages,
+  shownReplies,
   snoozeChoices,
   type ShownBoard
 } from './view'
@@ -265,4 +268,37 @@ test("a request to show an item finds the one of its computer, and this computer
   assert.equal(focusedItem([paired, here], { number: 7 }), here)
   assert.equal(focusedItem([paired], { number: 7 }), paired)
   assert.equal(focusedItem([paired], { number: 7, server: null }), undefined)
+})
+
+const seeds = {
+  question: 'Which seeds?',
+  replies: ['Beans', 'Peas', 'Kale', '**Leeks**', 'Chard', 'Dill', 'Sage'].map((label) => ({
+    label,
+    recommended: label === 'Kale'
+  }))
+}
+
+test('a question that accepts several replies lists them all, one that accepts a single reply the first five', () => {
+  const labels = (multi?: true) => shownReplies({ ...seeds, multi }).map((reply) => reply.label)
+  assert.deepEqual(labels(), ['Kale', 'Beans', 'Peas', 'Leeks', 'Chard'])
+  assert.deepEqual(labels(true), ['Kale', 'Beans', 'Peas', 'Leeks', 'Chard', 'Dill', 'Sage'])
+})
+
+test("several picks make one reply, in the bot's order whatever the order of the picks, your own words last", () => {
+  const multi = { ...seeds, multi: true as const }
+  const [kale, , , leeks] = shownReplies(multi)
+  assert.equal(
+    pickedReply(multi, { places: [leeks!.place, kale!.place, 0], own: ' and radish ' }),
+    'Beans, Kale, Leeks, and radish'
+  )
+  assert.equal(pickedReply(multi, { places: [], own: 'None' }), 'None')
+  assert.equal(pickedReply(multi, { places: [], own: '  ' }), '')
+})
+
+test('the second click of a double click is told from a press made elsewhere, later or by key', () => {
+  const first = { at: 1000, x: 80, y: 500, byKey: false }
+  assert.equal(isSecondClick(first, { ...first, at: 1100, x: 82 }), true)
+  assert.equal(isSecondClick(first, { ...first, at: 1700 }), false)
+  assert.equal(isSecondClick(first, { ...first, at: 1100, y: 460 }), false)
+  assert.equal(isSecondClick(first, { ...first, at: 1100, byKey: true }), false)
 })

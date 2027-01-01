@@ -3,7 +3,8 @@ import { ageLabel, applyFilters, choices, groupItems, isSnoozed, needsYou, whenL
 import { language, t } from '../i18n'
 
 export { isSnoozed }
-import type { Board, BotItem, FocusRequest, ImageSize, ItemDetail, ItemStatus, LinkedPr } from '../protocol'
+import { plainText } from '../detail'
+import type { Board, BotItem, Decision, FocusRequest, ImageSize, ItemDetail, ItemStatus, LinkedPr } from '../protocol'
 
 /** Rows shown before "Show N more": more for what waits on you, so the folded headers stay near. */
 export const ROW_CAP = 6
@@ -228,4 +229,41 @@ export function shownImages(
 export function fittedSize(size: ImageSize): ImageSize {
   const scale = Math.min(1, IMAGE_HEIGHT / size.height)
   return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) }
+}
+
+/** The replies a question lists before it points to the chat for the rest. */
+const MAX_REPLIES = 5
+
+/** A reply as the panel lists it, with its place among the ones the bot offered. */
+export type ShownReply = { label: string; recommended: boolean; place: number }
+
+/**
+ * The replies a question shows, the recommended first, as Orca orders them; the others keep the bot's
+ * order. All of them when it accepts several: one left to the chat could not be sent with the others.
+ */
+export function shownReplies({ replies, multi }: Decision): ShownReply[] {
+  const placed = replies.map(({ label, recommended }, place) => ({ label: plainText(label), recommended, place }))
+  const ordered = [...placed.filter((reply) => reply.recommended), ...placed.filter((reply) => !reply.recommended)]
+  return multi ? ordered : ordered.slice(0, MAX_REPLIES)
+}
+
+/** What was picked for a question that accepts several replies, by their place, and the person's own words. */
+export type Picked = { places: readonly number[]; own: string }
+
+/** Every pick in the bot's order, then the person's words, joined as Orca writes such an answer; empty with neither. */
+export function pickedReply({ replies }: Decision, { places, own }: Picked): string {
+  const labels = replies.flatMap((reply, place) => (places.includes(place) ? [plainText(reply.label)] : []))
+  return [...labels, own.trim()].filter(Boolean).join(', ')
+}
+
+/** A press in a card: when, where, and whether the keyboard made it. */
+export type Press = { at: number; x: number; y: number; byKey: boolean }
+
+/** Whether a press is the second click of a double click begun by the first: same hand, same spot, at once. */
+export function isSecondClick(first: Press, press: Press): boolean {
+  return (
+    press.at - first.at <= 500 &&
+    press.byKey === first.byKey &&
+    (press.byKey || Math.hypot(press.x - first.x, press.y - first.y) < 10)
+  )
 }

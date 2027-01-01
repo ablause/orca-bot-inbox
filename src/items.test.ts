@@ -233,6 +233,8 @@ test('a single question with a recommended reply is offered on the row, several 
     label: 'Fusionne'
   })
   assert.equal(toBotItem('Cofounder', raw([...one, ...one]), NOW)?.quickReply, null)
+  // one reply would be a partial answer to a question that accepts several
+  assert.equal(toBotItem('Cofounder', raw([{ ...one[0], multi: true }]), NOW)?.quickReply, null)
   assert.equal(toBotItem('Cofounder', raw([{ question: 'Q', replies: [{ label: 'A' }] }]), NOW)?.quickReply, null)
 })
 

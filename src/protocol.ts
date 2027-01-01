@@ -20,7 +20,10 @@ export type BotItem = {
   questionId: string | null
   /** How many images the bot attached to that question: the row says so before it is answered. */
   images: number
-  /** The reply the bot recommends when it asks one question: what the row offers in one gesture. */
+  /**
+   * The reply the bot recommends when it asks one question: what the row offers in one gesture. Null
+   * for a question that accepts several replies, which one reply would only answer in part.
+   */
   quickReply: { question: string; label: string } | null
   /** When an answer to that question left this panel, while the bot has not taken it yet. */
   answeredAt: number | null
@@ -68,11 +71,14 @@ export type ImageSize = { width: number; height: number }
 /** An image as the panel receives it: a data URL, and the size of what it holds, smaller than the file's once shrunk. */
 export type SentImage = ImageSize & { src: string }
 
+/** One question the bot asks, with the replies it offers; `multi` when it accepts several of them. */
+export type Decision = { question: string; replies: { label: string; recommended: boolean }[]; multi?: true }
+
 export type ItemDetail = {
   /** The event of the question this was read with, null without one: replies answer that question only. */
   questionId: string | null
   /** What the bot asks, at most five, each with the replies it offers (the recommended one marked). */
-  decisions: { question: string; replies: { label: string; recommended: boolean }[] }[]
+  decisions: Decision[]
   /** Questions past the fifth, left to the chat. */
   moreDecisions: number
   /**
@@ -122,17 +128,26 @@ declare module 'orca' {
       input: { number: number; bot: string; server: string | null; questionId: string | null; index: number }
       output: { image: SentImage | null }
     }
-    /** Shows the bot's workspace holding this chat, where the person answers. */
+    /** Shows this chat, running or closed, or the bot's Home Chat when Orca cannot open it. */
     'chat.open': {
       input: { chatId: string; bot: string; server: string | null }
       output: { opened: boolean; reason?: string }
     }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
-    /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
+    /**
+     * Sends the person's answers into the chat that owns the item, if the bot still asks `questionId`,
+     * the question they were given to. `changed` when it asks another one: nothing was sent.
+     */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[]; bot: string; server: string | null }
-      output: { sent: boolean; reason?: string }
+      input: {
+        number: number
+        answers: { question: string; reply: string }[]
+        bot: string
+        server: string | null
+        questionId: string | null
+      }
+      output: { sent: boolean; reason?: string; changed?: true }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': {

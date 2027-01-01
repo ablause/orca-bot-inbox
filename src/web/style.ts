@@ -183,6 +183,18 @@ html:has(.viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .k.key { border-color: var(--border); }
 .reply:focus-visible, .own:focus-visible, .enter:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .other .reply { cursor: text; }
+/* a question that accepts several replies: a box per reply, as Orca draws them, and a button that ends the picking */
+.box { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border: 1px solid color-mix(in srgb, var(--muted-fg) 60%, transparent); border-radius: 4px; }
+.box.on { border-color: transparent; background: var(--orca-primary, #ededed); color: var(--orca-primary-foreground, #171717); }
+.box.none { visibility: hidden; }
+/* told apart before they are picked together: a long one wraps */
+.reply.boxed { padding-block: 7.5px; }
+.reply.boxed .label { white-space: normal; overflow-wrap: anywhere; }
+.confirm { align-self: flex-start; margin-top: 2px; }
+.confirm:disabled:hover { opacity: .45; }
+/* several picks need the width: they take a line of their own, whole */
+.several .answered { flex-wrap: wrap; row-gap: 0; padding-block: 5px; }
+.several .ar { order: 1; flex: 0 0 100%; max-width: none; padding-left: 21px; white-space: normal; overflow-wrap: anywhere; }
 .other .reply:focus-within { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .enter { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
 .answered-line { margin: 0 -8px; }
@@ -198,12 +210,12 @@ button.answered:focus-visible { outline: 2px solid var(--ring); outline-offset: 
 .change { flex: none; font-size: 11px; color: var(--muted-fg); opacity: 0; }
 button.answered:hover .change, button.answered:focus-visible .change { opacity: 1; }
 .upcoming { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted-fg); }
-.pending { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12px; color: var(--muted-fg); }
+.pending { display: flex; align-items: center; gap: 4px; min-height: 24px; margin: 0; font-size: 12px; color: var(--muted-fg); }
 .own { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12px; }
 .own.inline { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; font-size: 13px; outline: none; }
 .own::placeholder { color: var(--muted-fg); }
 .answer:disabled { opacity: .45; cursor: default; }
-.sent { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--success); }
+.sent { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 2px 0 0; font-size: 12px; color: var(--success); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .free { margin: 0; font-size: 11px; }
@@ -214,6 +226,8 @@ button.answered:hover .change, button.answered:focus-visible .change { opacity: 
 .answer:hover { opacity: .9; }
 .quiet { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-fg); font-size: 11.5px; cursor: pointer; }
 .quiet:hover { background: var(--hover); color: var(--fg); }
+.quiet.undo { flex: none; height: 24px; padding: 0 6px; color: var(--fg); font-size: 12px; font-weight: 500; }
+.quiet.undo:focus-visible { outline: 1px solid var(--muted-fg); outline-offset: 0; }
 .quiet.static { cursor: default; }
 .quiet.static:hover { background: none; color: var(--muted-fg); }
 .menu-anchor { position: relative; display: inline-flex; }
@@ -289,6 +303,9 @@ li.triage { border-radius: 8px; }
 .menu.end { left: auto; right: 0; }
 .menu button span { white-space: nowrap; }
 .quickbar { position: absolute; top: 5px; right: 6px; width: 62px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; background: var(--hover-solid); opacity: 0; pointer-events: none; }
+/* an undo that waits stays on a row the pointer has left: it takes the row's own colour */
+.quickbar.active { background: var(--surface); }
+li.triage:hover .quickbar, li.triage:focus-within .quickbar, li.triage.selected .quickbar { background: var(--hover-solid); }
 li.triage:hover .quickbar, li.triage:focus-within .quickbar, li.triage.selected .quickbar, .quickbar.active { opacity: 1; pointer-events: auto; }
 li.triage:hover .item, li.triage:focus-within .item, li.triage.selected .item { background: var(--hover-solid); }
 li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
@@ -297,7 +314,6 @@ li.selected { box-shadow: inset 2px 0 0 var(--fresh); }
 /* the reply the check sends, said before the press: shown at once, unlike the browser's own tooltip */
 .icon-button.send::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 6; max-width: 260px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); color: var(--fg); font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.3); opacity: 0; pointer-events: none; transition: opacity .08s; }
 .icon-button.send:hover::after, .icon-button.send:focus-visible::after, li.selected .icon-button.send::after { opacity: 1; }
-.icon-button.undo { width: auto; padding: 0 6px; font-size: 11px; color: var(--fg); }
 .quickbar .quick-note { padding: 0 6px; }
 .announce { margin: -6px 0 0; padding: 0 4px; min-height: 0; font-size: 11px; color: var(--success); }
 .announce.error { color: var(--destructive); }

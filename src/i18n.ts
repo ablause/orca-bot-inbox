@@ -122,8 +122,11 @@ const en = {
   answerSubject: (number: number) => `Your answer to item ${number}`,
   pickAnAnswer: 'Pick or write an answer',
   noLongerNeedsYou: 'This item no longer needs your answer',
+  questionChanged: (bot: string) => `Nothing was sent: ${bot} has changed its question. Answer the new one.`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
-  chatGone: 'This chat is no longer open in Orca',
+  noChatToOpen: (bot: string) =>
+    `Orca could open neither this chat nor ${bot}'s Home Chat. Open ${bot} from Orca's sidebar.`,
+  chatSlow: 'Orca is taking too long to open this chat. It may still show up; if not, try again.',
   computerUnknown: (bot: string) =>
     `The panel did not say which computer ${bot} is on, so nothing was read or sent. Close it and open it again.`,
   notSentTo: (bot: string, server: string, cause: string) =>
@@ -228,6 +231,9 @@ const en = {
     undo: 'Undo',
     change: 'Change',
     answersLeave: 'Your answers leave in a few seconds',
+    severalAllowed: 'You can pick several',
+    next: 'Next',
+    sendAnswers: 'Send answers',
     sendNow: 'Send now',
     sendAgain: 'Send again',
     answeredMark: '(answered)',
@@ -260,7 +266,7 @@ const en = {
     keys: {
       move: 'next, previous item',
       send: 'send the recommended answer',
-      pick: 'answer the open question',
+      pick: 'answer the open question, or tick its replies',
       fold: 'expand, collapse',
       snooze: 'snooze until tomorrow, 9 AM',
       chat: "open the bot's chat",
@@ -346,8 +352,11 @@ const fr: Strings = {
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
   pickAnAnswer: 'Choisis ou écris une réponse',
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
+  questionChanged: (bot) => `Rien n'a été envoyé : ${bot} a changé sa question. Réponds à la nouvelle.`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
-  chatGone: "Ce chat n'est plus ouvert dans Orca",
+  noChatToOpen: (bot) =>
+    `Orca n'a pu ouvrir ni ce chat ni le Home Chat de ${bot}. Ouvre ${bot} depuis la barre latérale d'Orca.`,
+  chatSlow: "Orca met trop de temps à ouvrir ce chat. Il peut encore s'afficher ; sinon, réessaie.",
   computerUnknown: (bot) =>
     `Le panneau n'a pas dit sur quel ordinateur se trouve ${bot} : rien n'a été lu ni envoyé. Ferme-le puis rouvre-le.`,
   notSentTo: (bot, server, cause) =>
@@ -446,6 +455,9 @@ const fr: Strings = {
     undo: 'Annuler',
     change: 'Changer',
     answersLeave: 'Tes réponses partent dans quelques secondes',
+    severalAllowed: 'Plusieurs choix possibles',
+    next: 'Suivant',
+    sendAnswers: 'Envoyer les réponses',
     sendNow: 'Envoyer maintenant',
     sendAgain: 'Renvoyer',
     answeredMark: '(répondu)',
@@ -478,7 +490,7 @@ const fr: Strings = {
     keys: {
       move: 'carte suivante, précédente',
       send: 'envoyer la réponse conseillée',
-      pick: 'répondre à la question ouverte',
+      pick: 'répondre à la question ouverte, ou cocher ses réponses',
       fold: 'déplier, replier',
       snooze: 'reporter à demain, 9 h',
       chat: 'ouvrir le chat du bot',
@@ -556,8 +568,11 @@ const ko: Strings = {
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
+  questionChanged: (bot) => `답변을 보내지 않았습니다. ${bot}의 질문이 바뀌었습니다. 새 질문에 답하세요.`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
-  chatGone: 'Orca에서 채팅이 더 이상 열려 있지 않습니다.',
+  noChatToOpen: (bot) =>
+    `Orca에서 이 채팅도 ${bot}의 Home Chat도 열지 못했습니다. Orca 사이드바에서 ${bot}을(를) 여세요.`,
+  chatSlow: 'Orca에서 채팅을 여는 데 시간이 너무 오래 걸립니다. 곧 열릴 수도 있으니, 열리지 않으면 다시 시도하세요.',
   computerUnknown: (bot) =>
     `패널에서 ${bot} 봇이 어느 컴퓨터에 있는지 알려 주지 않아 아무것도 읽거나 보내지 않았습니다. 패널을 닫았다가 다시 여세요.`,
   notSentTo: (bot, server, cause) =>
@@ -656,6 +671,9 @@ const ko: Strings = {
     undo: '취소',
     change: '바꾸기',
     answersLeave: '몇 초 뒤 답변이 전송됩니다.',
+    severalAllowed: '여러 개를 고를 수 있습니다.',
+    next: '다음',
+    sendAnswers: '답변 모두 보내기',
     sendNow: '지금 보내기',
     sendAgain: '다시 보내기',
     answeredMark: '(답변함)',
@@ -689,7 +707,7 @@ const ko: Strings = {
     keys: {
       move: '다음 또는 이전 항목',
       send: '추천 답변 보내기',
-      pick: '열린 질문에 답하기',
+      pick: '열린 질문에 답하거나 답변 선택하기',
       fold: '펼치기 또는 접기',
       snooze: '내일 오전 9시까지 미루기',
       chat: '봇 채팅 열기',
@@ -767,8 +785,10 @@ const zhTW: Strings = {
   answerSubject: (number) => `你的擁有者回答了項目 ${number}`,
   pickAnAnswer: '請選一個或寫下回答',
   noLongerNeedsYou: '這件事已經不需要你回答',
+  questionChanged: (bot) => `沒有送出：${bot} 換了問題，請回答新的問題。`,
   alreadyAnswered: (bot) => `你已經回答過，${bot} 還沒讀到`,
-  chatGone: '這個對話在 Orca 裡已經關掉了',
+  noChatToOpen: (bot) => `Orca 打不開這個對話，也打不開 ${bot} 的 Home Chat。請從 Orca 側邊欄打開 ${bot}。`,
+  chatSlow: 'Orca 打開這個對話花了太久時間。它可能稍後才出現；如果沒有，請再試一次。',
   computerUnknown: (bot) => `面板不知道 ${bot} 在哪台電腦，所以沒有讀取也沒有送出。請關掉面板再打開。`,
   notSentTo: (bot, server, cause) => `沒有送出：讀不到 ${server} 上的項目，${bot} 在那台電腦（${cause}）。`,
   readingYourAnswer: (bot, time) => `${bot} 讀你 ${time} 送出的回答`,
@@ -863,6 +883,9 @@ const zhTW: Strings = {
     undo: '取消',
     change: '修改',
     answersLeave: '你的回答幾秒後送出',
+    severalAllowed: '可以選好幾個',
+    next: '下一題',
+    sendAnswers: '送出所有回答',
     sendNow: '現在送出',
     sendAgain: '再送一次',
     answeredMark: '（已回答）',
@@ -894,7 +917,7 @@ const zhTW: Strings = {
     keys: {
       move: '下一件、上一件',
       send: '送出建議的回答',
-      pick: '回答目前的問題',
+      pick: '回答目前的問題，或勾選選項',
       fold: '展開、收起',
       snooze: '延到明天早上 9 點',
       chat: '打開 bot 的對話',

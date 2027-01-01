@@ -232,7 +232,8 @@ export async function imageOf(
 /** One question of the item and the reply the person chose or wrote for it. */
 export type Answer = { question: string; reply: string }
 
-const MAX_REPLY = 1000
+/** Room for every option of a question that accepts several (8 of 150 characters in Orca) and 1000 of the person's words. */
+const MAX_REPLY = 2500
 // control characters would break the bot's reading of the message, or pass for a new line of it
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
 
@@ -244,7 +245,8 @@ export function answerBody(number: number, title: string, answers: readonly Answ
 /**
  * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
- * The item is read again first, so an answer never lands on a question already settled.
+ * The item is read again first, so an answer never lands on a question already settled, nor on
+ * another one than `questionId`, the question the person had in front of them.
  */
 export async function answerItem(
   runner: Runner,
@@ -252,8 +254,9 @@ export async function answerItem(
   answers: readonly Answer[],
   alreadyAnswered: string | null = null,
   environment: Environment = null,
-  asked = ''
-): Promise<{ sent: boolean; reason?: string; question?: string }> {
+  asked = '',
+  questionId: string | null = null
+): Promise<{ sent: boolean; reason?: string; question?: string; changed?: true }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
     .filter((answer) => answer.reply)
@@ -267,6 +270,7 @@ export async function answerItem(
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
+  if (question !== (questionId ?? '')) return { sent: false, reason: t().questionChanged(bot), changed: true }
   if (question && question === alreadyAnswered) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
   // on a paired server the item and its bot live there: the mail is sent there, as by a bot of it
@@ -315,37 +319,112 @@ export async function localWorkspaceId(workspaceId: string, list?: ListWorkspace
   return row?.id ?? workspaceId
 }
 
+/** How long a chat may take to show: under the 20 s a command may run, and the 30 s a panel waits. */
+const OPEN_WITHIN_MS = 15_000
+
+type ChatRow = { id?: unknown; home?: unknown; homeOf?: unknown; closed?: unknown }
+type AgentRow = { orcaSessionId?: unknown; worktreeId?: unknown }
+
 /**
- * The chat's workspace shown in Orca, where the person answers: a group's home for a chat of its
- * room, where Orca opens the room, else the workspace `orca agent list` names for the chat. A chat
- * of a bot on a paired server is listed by that server (`--environment`), and opened here.
+ * The item's chat brought up in Orca, where the person answers. A chat of a group's room opens the
+ * group's home, where Orca opens the room. Any other is asked of Orca by its id and its bot, which
+ * brings it back whether it has a tab, runs without one or was closed, and refuses another bot's.
+ * Once Orca has said yes, nothing else is opened. Once it has refused, as one older than 1.4.287
+ * does, the workspace of a chat that runs opens, else the Home Chat of the bot that raised the item.
+ *
+ * A paired server's own window is left alone: the chat is only given its tab there, and the bot's
+ * workspace opens here.
+ *
+ * An Orca that takes too long is told to the person, and nothing more is opened then, nor once
+ * `superseded` by a later press: the chat already asked for may still show, and another would hide it.
  */
 export async function openChat(
   runner: Runner,
   open: OpenWorkspace,
-  chatId: string,
+  { chatId, bot }: { chatId: string; bot: string },
   groups: readonly StoredGroup[] = [],
   environment: Environment = null,
-  list?: ListWorkspaces
+  list?: ListWorkspaces,
+  { withinMs = OPEN_WITHIN_MS, superseded }: { withinMs?: number; superseded?: () => boolean } = {}
 ): Promise<{ opened: boolean; reason?: string }> {
-  const home = groups.find((group) => group.sessionIds.includes(chatId))?.workspaceId
-  // a group whose home is gone falls back to the chat's own workspace, if Orca still lists it
-  if (
-    home &&
-    (await open(home).then(
+  // the CLI would take it for a flag
+  if (chatId.startsWith('-')) throw new Error('not a chat id')
+  let late = false
+  const stillWanted = () => {
+    if (late || superseded?.()) throw new Error('nothing more to open')
+  }
+  const ask: Runner = async (args) => {
+    stillWanted()
+    return runner(args)
+  }
+  const show = async (workspaceId: string | null | undefined): Promise<boolean> => {
+    if (!workspaceId) return false
+    const id = environment ? await localWorkspaceId(workspaceId, list) : workspaceId
+    stillWanted()
+    return open(id).then(
       () => true,
       () => false
-    ))
-  )
-    return { opened: true }
-  const { agents } = await cli<{ agents?: { orcaSessionId?: unknown; worktreeId?: unknown }[] }>(
-    runner,
-    onServer(['agent', 'list'], environment)
-  )
-  const workspaceId = agents?.find((agent) => agent.orcaSessionId === chatId)?.worktreeId
-  if (typeof workspaceId !== 'string') return { opened: false, reason: t().chatGone }
-  await open(environment ? await localWorkspaceId(workspaceId, list) : workspaceId)
-  return { opened: true }
+    )
+  }
+  const bringUp = (id: string): Promise<boolean> =>
+    cli(
+      ask,
+      onServer(['bot', 'chats', 'open', id, '--bot', bot, ...(environment ? [] : ['--focus'])], environment)
+    ).then(
+      () => true,
+      () => false
+    )
+  let cause: unknown
+  const opening = async (): Promise<boolean> => {
+    // a group whose home is gone falls back to the chat itself
+    if (await show(groups.find((group) => group.sessionIds.includes(chatId))?.workspaceId)) return true
+    const broughtUp = await bringUp(chatId)
+    if (broughtUp && !environment) return true
+    // either list can be enough on its own: why one failed is told only when nothing opened
+    const unread = (error: unknown) => {
+      cause ??= error
+      return []
+    }
+    const [agents, chats] = await Promise.all([
+      cli<{ agents?: AgentRow[] }>(ask, onServer(['agent', 'list'], environment)).then(
+        ({ agents }) => agents ?? [],
+        unread
+      ),
+      cli<{ chats?: ChatRow[] }>(ask, onServer(['bot', 'chats', '--bot', bot], environment)).then(
+        ({ chats }) => chats ?? [],
+        unread
+      )
+    ])
+    const workspaceOf = (id: unknown): string | undefined => {
+      const workspaceId = agents.find((agent) => agent.orcaSessionId === id)?.worktreeId
+      return typeof workspaceId === 'string' ? workspaceId : undefined
+    }
+    // a bot shared with a team has a Home Chat per person: only the owner's is theirs
+    const home = chats.find(
+      (chat) => chat.home === true && chat.closed !== true && (chat.homeOf === undefined || chat.homeOf === 'owner')
+    )?.id
+    const own = workspaceOf(chatId)
+    // its tab is in the bot's home, the same workspace as the Home Chat's
+    if (broughtUp) return show(own ?? workspaceOf(home))
+    // a folder can be another bot's home; a Git worktree is where a bot's helper works
+    const ofThisBot = !own?.startsWith('folder:') || chats.some((chat) => chat.id === chatId)
+    if (ofThisBot && (await show(own))) return true
+    if (typeof home !== 'string' || home === chatId) return false
+    return (!environment && (await bringUp(home))) || show(workspaceOf(home))
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tooLong = new Promise<{ opened: boolean; reason: string }>((resolve) => {
+    timer = setTimeout(() => {
+      late = true
+      resolve({ opened: false, reason: t().chatSlow })
+    }, withinMs)
+  })
+  const answer = opening().then((opened) => {
+    if (opened) return { opened }
+    if (cause) throw cause
+    return { opened, reason: t().noChatToOpen(bot) }
+  })
+  return Promise.race([answer, tooLong]).finally(() => clearTimeout(timer))
 }
 
 /** Snoozes kept by this plugin, by item key, with the time each one ends. */
@@ -560,11 +639,19 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
-  orca.panels.handle('item.answer', async ({ number, answers, ...at }) => {
+  orca.panels.handle('item.answer', async ({ number, answers, questionId, ...at }) => {
     const environment = serverOf(at)
     const key = itemKey({ server: environment, number })
     const sent = await answered()
-    const result = await answerItem(orcaCli, number, answers, sent[key]?.question ?? null, environment, at.bot)
+    const result = await answerItem(
+      orcaCli,
+      number,
+      answers,
+      sent[key]?.question ?? null,
+      environment,
+      at.bot,
+      questionId
+    )
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
       const open = new Map((latestRead?.items ?? []).map((item) => [itemKey(item), item.questionId]))
@@ -575,6 +662,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(ANSWERS_KEY, kept)
       if (latestRead) await publish(latestRead)
     }
+    // the panels still show the question it replaced: a read already running may have begun before the change
+    if (result.changed)
+      void Promise.resolve(inFlight?.catch(() => undefined))
+        .then(() => read())
+        .catch(log)
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     if (result.sent) setTimeout(() => void read().catch(log), SETTLE_MS)
     return result
@@ -598,16 +690,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     // refused rather than failed: the panel asks again only when the worker itself went away
     image: await imageOf(orcaCli, number, questionId, index, serverOf(at)).catch(() => null)
   }))
-  orca.panels.handle('chat.open', async ({ chatId, ...at }) =>
-    openChat(
+  let presses = 0
+  orca.panels.handle('chat.open', async ({ chatId, ...at }) => {
+    const press = ++presses
+    return openChat(
       orcaCli,
       (workspaceId) => orca.host.call('workspace.open', { workspaceId }),
-      chatId,
+      { chatId, bot: at.bot },
       groups,
       serverOf(at),
-      async () => (await orca.host.call('workspace.list', undefined)).workspaces
+      async () => (await orca.host.call('workspace.list', undefined)).workspaces,
+      { superseded: () => press !== presses }
     )
-  )
+  })
   orca.panels.handle('item.focus', (request) => {
     const { number, server, open = [], unfold } = request
     orca.panels.post('item.focus', { number, server, open, unfold })
