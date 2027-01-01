@@ -245,7 +245,8 @@ export function answerBody(number: number, title: string, answers: readonly Answ
 /**
  * Sends the person's answer into the chat that owns the item, as Orca's mail between bots does: no
  * host or CLI call answers a question as the owner, so the bot reads it as a message and goes on.
- * The item is read again first, so an answer never lands on a question already settled.
+ * The item is read again first, so an answer never lands on a question already settled, nor on
+ * another one than `questionId`, the question the person had in front of them.
  */
 export async function answerItem(
   runner: Runner,
@@ -253,8 +254,9 @@ export async function answerItem(
   answers: readonly Answer[],
   alreadyAnswered: string | null = null,
   environment: Environment = null,
-  asked = ''
-): Promise<{ sent: boolean; reason?: string; question?: string }> {
+  asked = '',
+  questionId: string | null = null
+): Promise<{ sent: boolean; reason?: string; question?: string; changed?: true }> {
   const given = answers
     .map((answer) => ({ question: clean(answer.question), reply: clean(answer.reply).slice(0, MAX_REPLY) }))
     .filter((answer) => answer.reply)
@@ -268,6 +270,7 @@ export async function answerItem(
   const bot = item?.owner?.name
   if (item?.status !== 'needs_you' || typeof bot !== 'string') return { sent: false, reason: t().noLongerNeedsYou }
   const question = typeof item.question?.eventId === 'string' ? item.question.eventId : ''
+  if (question !== (questionId ?? '')) return { sent: false, reason: t().questionChanged(bot), changed: true }
   if (question && question === alreadyAnswered) return { sent: false, reason: t().alreadyAnswered(bot) }
   const title = typeof item.title === 'string' ? item.title : ''
   // on a paired server the item and its bot live there: the mail is sent there, as by a bot of it
@@ -613,11 +616,19 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('bot-inbox.open', () => openPanel(orcaCli))
   orca.panels.handle('board.load', () => (latest && Date.now() - latest.loadedAt < FRESH_MS ? latest : read()))
-  orca.panels.handle('item.answer', async ({ number, answers, ...at }) => {
+  orca.panels.handle('item.answer', async ({ number, answers, questionId, ...at }) => {
     const environment = serverOf(at)
     const key = itemKey({ server: environment, number })
     const sent = await answered()
-    const result = await answerItem(orcaCli, number, answers, sent[key]?.question ?? null, environment, at.bot)
+    const result = await answerItem(
+      orcaCli,
+      number,
+      answers,
+      sent[key]?.question ?? null,
+      environment,
+      at.bot,
+      questionId
+    )
     if (result.sent && result.question) {
       // only what still matches an open question is kept, so the store never grows
       const open = new Map((latestRead?.items ?? []).map((item) => [itemKey(item), item.questionId]))
@@ -628,6 +639,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(ANSWERS_KEY, kept)
       if (latestRead) await publish(latestRead)
     }
+    // the panels still show the question it replaced: a read already running may have begun before the change
+    if (result.changed)
+      void Promise.resolve(inFlight?.catch(() => undefined))
+        .then(() => read())
+        .catch(log)
     // the bot picks it up within seconds: read again soon so the card leaves Needs you
     if (result.sent) setTimeout(() => void read().catch(log), SETTLE_MS)
     return result

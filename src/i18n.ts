@@ -122,6 +122,7 @@ const en = {
   answerSubject: (number: number) => `Your answer to item ${number}`,
   pickAnAnswer: 'Pick or write an answer',
   noLongerNeedsYou: 'This item no longer needs your answer',
+  questionChanged: (bot: string) => `Nothing was sent: ${bot} has changed its question. Answer the new one.`,
   alreadyAnswered: (bot: string) => `You already answered; ${bot} has not read it yet`,
   noChatToOpen: (bot: string) =>
     `Neither this chat nor ${bot}'s Home Chat is open in Orca. Open ${bot} from Orca's sidebar.`,
@@ -350,6 +351,7 @@ const fr: Strings = {
   answerSubject: (number) => `Ta réponse à la carte ${number}`,
   pickAnAnswer: 'Choisis ou écris une réponse',
   noLongerNeedsYou: "La carte n'attend plus ta réponse",
+  questionChanged: (bot) => `Rien n'a été envoyé : ${bot} a changé sa question. Réponds à la nouvelle.`,
   alreadyAnswered: (bot) => `Tu as déjà répondu ; ${bot} ne l'a pas encore lu`,
   noChatToOpen: (bot) =>
     `Ni ce chat ni le Home Chat de ${bot} ne sont ouverts dans Orca. Ouvre ${bot} depuis la barre latérale d'Orca.`,
@@ -564,6 +566,7 @@ const ko: Strings = {
   answerSubject: (number) => `항목 ${number}에 대한 답변`,
   pickAnAnswer: '답변을 선택하거나 입력하세요.',
   noLongerNeedsYou: '이 항목에는 더 이상 답변이 필요하지 않습니다.',
+  questionChanged: (bot) => `답변을 보내지 않았습니다. ${bot}의 질문이 바뀌었습니다. 새 질문에 답하세요.`,
   alreadyAnswered: (bot) => `이미 답변을 보냈습니다. 아직 ${bot}에서 읽지 않았습니다.`,
   noChatToOpen: (bot) =>
     `이 채팅도 ${bot}의 Home Chat도 Orca에 열려 있지 않습니다. Orca 사이드바에서 ${bot}을(를) 여세요.`,
@@ -779,6 +782,7 @@ const zhTW: Strings = {
   answerSubject: (number) => `你的擁有者回答了項目 ${number}`,
   pickAnAnswer: '請選一個或寫下回答',
   noLongerNeedsYou: '這件事已經不需要你回答',
+  questionChanged: (bot) => `沒有送出：${bot} 換了問題，請回答新的問題。`,
   alreadyAnswered: (bot) => `你已經回答過，${bot} 還沒讀到`,
   noChatToOpen: (bot) => `這個對話和 ${bot} 的 Home Chat 在 Orca 裡都沒有打開。請從 Orca 側邊欄打開 ${bot}。`,
   computerUnknown: (bot) => `面板不知道 ${bot} 在哪台電腦，所以沒有讀取也沒有送出。請關掉面板再打開。`,

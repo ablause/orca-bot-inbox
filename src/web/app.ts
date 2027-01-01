@@ -1041,9 +1041,9 @@ const rowOf = (item: BotItem) =>
 const currentDetail = (item: BotItem, state: DetailState | undefined): DetailState | undefined =>
   state?.status === 'ready' && state.detail.questionId !== item.questionId ? undefined : state
 
-/** What the replies picked in a card belong to: other questions start over with none picked. */
+/** What the replies picked in a card belong to: another question, be it asked in the same words, starts over with none. */
 const asksKey = (state: DetailState | undefined): string =>
-  state?.status === 'ready' ? JSON.stringify(state.detail.decisions) : ''
+  state?.status === 'ready' ? JSON.stringify([state.detail.questionId, state.detail.decisions]) : ''
 
 function Row({
   item,
@@ -1452,22 +1452,26 @@ export function App() {
     if (!given.length || (quick[key] && typeof quick[key] === 'string')) return
     markSeen(item)
     setAnnounce(null)
+    setOpenNote((note) => (note?.key === itemKey(item) ? null : note))
     setQuickAnswers((all) => ({ ...all, [key]: given }))
     setQuick((all) => ({ ...all, [key]: 'pending' }))
     // an unfolded card says it itself; a folded row has only this line to say so
     if (expanded !== itemKey(item)) say(t().panel.answerLeaves(given.map((answer) => answer.reply).join(', ')))
     timers.current[key] = setTimeout(() => void deliver(item, key, given), UNDO_MS)
   }
+  function forget(key: string): void {
+    const without = <Value>(all: Record<string, Value>) =>
+      Object.fromEntries(Object.entries(all).filter(([other]) => other !== key))
+    setQuick(without)
+    setQuickAnswers(without)
+  }
   function undoQuick(item: BotItem): void {
     const key = quickKey(item)
     clearTimeout(timers.current[key])
     delete timers.current[key]
     setAnnounce(null)
-    const without = <Value>(all: Record<string, Value>) =>
-      Object.fromEntries(Object.entries(all).filter(([other]) => other !== key))
-    setQuick(without)
     // taken back, it must not stand as given when the card is opened again
-    setQuickAnswers(without)
+    forget(key)
     // an unfolded card puts the keyboard back on the question itself
     if (expanded !== itemKey(item)) rowOf(item)?.focus()
   }
@@ -1490,8 +1494,10 @@ export function App() {
         number: item.number,
         bot: item.bot,
         server: item.server,
+        questionId: item.questionId,
         answers: answers.map(({ question, reply }) => ({ question, reply }))
       })
+      if (answer.changed) return await showNewQuestion(item, key, answer.reason ?? t().panel.notSent)
       if (!answer.sent) refused(answer.reason ?? t().panel.notSent)
       else {
         setQuick((all) => ({ ...all, [key]: 'sent' }))
@@ -1511,6 +1517,20 @@ export function App() {
     } catch (failure) {
       refused(failure instanceof Error ? failure.message : String(failure))
     }
+  }
+
+  /** The bot asks something else than what was answered: nothing left, the new question shows and says why. */
+  async function showNewQuestion(item: BotItem, key: string, reason: string): Promise<void> {
+    const listed = () => latest.current.board?.items.find((other) => itemKey(other) === itemKey(item))
+    // a read of the bots may have brought it already, and the person begun to answer it
+    if (listed()?.questionId === item.questionId) await loadDetail(item)
+    delete drafts.current[key]
+    forget(key)
+    // answered meanwhile, the new question has its own line to say so
+    const now = listed()
+    if (now && typeof latest.current.quick[quickKey(now)] === 'string') return
+    if (now && latest.current.expanded === itemKey(item)) setOpenNote({ key: itemKey(item), text: reason })
+    else say(reason, true)
   }
 
   async function toggleItem(item: BotItem, hold = true): Promise<void> {
@@ -1561,10 +1581,13 @@ export function App() {
       (shown) =>
         shown && {
           ...shown,
-          items: shown.items.map((other) => (itemKey(other) === itemKey(item) ? { ...other, ...asked } : other))
+          items: shown.items.map((other) =>
+            // a read of the bots may have brought the question already, with its quick reply
+            itemKey(other) === itemKey(item) && other.questionId !== asked.questionId ? { ...other, ...asked } : other
+          )
         }
     )
-    markSeen({ ...item, ...asked })
+    if (latest.current.expanded === itemKey(item)) markSeen({ ...item, ...asked })
   }
 
   async function openChat(item: BotItem): Promise<void> {
@@ -1679,8 +1702,8 @@ export function App() {
   const [keysShown, setKeysShown] = useState(false)
   // the card J and K reached: Enter sends only there, never on a card focused by a click or Tab
   const [selected, setSelected] = useState<string | null>(null)
-  const latest = useRef({ view, board, expanded, selected })
-  latest.current = { view, board, expanded, selected }
+  const latest = useRef({ view, board, expanded, selected, quick })
+  latest.current = { view, board, expanded, selected, quick }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement

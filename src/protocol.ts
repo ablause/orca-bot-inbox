@@ -135,10 +135,19 @@ declare module 'orca' {
     }
     /** Unfolds one item in every open panel: what a command or `orca plugin dev request` uses to show it. */
     'item.focus': { input: FocusRequest; output: { posted: boolean } }
-    /** Sends the person's answers into the chat that owns the item, once the item still waits on them. */
+    /**
+     * Sends the person's answers into the chat that owns the item, if the bot still asks `questionId`,
+     * the question they were given to. `changed` when it asks another one: nothing was sent.
+     */
     'item.answer': {
-      input: { number: number; answers: { question: string; reply: string }[]; bot: string; server: string | null }
-      output: { sent: boolean; reason?: string }
+      input: {
+        number: number
+        answers: { question: string; reply: string }[]
+        bot: string
+        server: string | null
+        questionId: string | null
+      }
+      output: { sent: boolean; reason?: string; changed?: true }
     }
     /** Sets an item aside until a time, or brings it back with null; kept in the plugin's own store. */
     'item.snooze': {

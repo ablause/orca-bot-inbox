@@ -290,10 +290,13 @@ test('an answer goes to the chat that owns the item, only while the item still w
       })
     return envelope({ sent: true })
   }
-  assert.deepEqual(await answerItem(runner, 62, [{ question: 'Tu les changes ?', reply: '  Oui\u0007 ' }]), {
-    sent: true,
-    question: 'e1066'
-  })
+  assert.deepEqual(
+    await answerItem(runner, 62, [{ question: 'Tu les changes ?', reply: '  Oui\u0007 ' }], null, null, '', 'e1066'),
+    {
+      sent: true,
+      question: 'e1066'
+    }
+  )
   const send = calls.find((args) => args[0] === 'orchestration')!
   assert.deepEqual(send.slice(0, 10), [
     'orchestration',
@@ -343,12 +346,12 @@ test('a question already answered from here is not answered twice, and a new que
           item: { status: 'needs_you', title: 'T', owner: { name: 'Cofounder' }, question: { eventId: question } }
         })
       : envelope({ sent: true })
-  assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066'), {
+  assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066', null, '', 'e1066'), {
     sent: false,
     reason: "Tu as déjà répondu ; Cofounder ne l'a pas encore lu"
   })
   question = 'e2000'
-  assert.equal((await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066')).sent, true)
+  assert.equal((await answerItem(runner, 5, [{ question: 'Q', reply: 'Oui' }], 'e1066', null, '', 'e2000')).sent, true)
 })
 
 test('an answered card waits on its bot until the bot asks something else or moves it', async () => {
@@ -410,7 +413,7 @@ test('on an English machine the bot gets its answer in English, and the status b
           })
         : envelope({ sent: true })
     }
-    await answerItem(runner, 5, [{ question: 'Q', reply: 'Yes' }])
+    await answerItem(runner, 5, [{ question: 'Q', reply: 'Yes' }], null, null, '', 'e1')
     const send = calls.find((args) => args[0] === 'orchestration')!
     assert.equal(send[send.indexOf('--subject') + 1], 'Your answer to item 5')
     assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: ' ' }]), {
@@ -472,7 +475,7 @@ test('on a Korean machine the bot gets its answer in Korean, and the status bar 
           })
         : envelope({ sent: true })
     }
-    await answerItem(runner, 5, [{ question: 'Q', reply: '네' }])
+    await answerItem(runner, 5, [{ question: 'Q', reply: '네' }], null, null, '', 'e1')
     const send = calls.find((args) => args[0] === 'orchestration')!
     assert.equal(send[send.indexOf('--subject') + 1], '항목 5에 대한 답변')
     assert.deepEqual(await answerItem(runner, 5, [{ question: 'Q', reply: ' ' }]), {
@@ -539,7 +542,7 @@ test("an item of a paired server's bot is shown and answered on that server", as
   await showItem(runner, 76, 'build-mac')
   assert.deepEqual(calls[0], ['bot', 'item', 'show', '76', '--environment', 'build-mac', '--json'])
   calls.length = 0
-  assert.deepEqual(await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }], null, 'build-mac'), {
+  assert.deepEqual(await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }], null, 'build-mac', '', 'e7'), {
     sent: true,
     question: 'e7'
   })
@@ -549,7 +552,7 @@ test("an item of a paired server's bot is shown and answered on that server", as
   assert.deepEqual(send.slice(-3), ['--environment', 'build-mac', '--json'])
   // this computer's bot: this computer's Orca, whatever the worker inherited
   calls.length = 0
-  await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }])
+  await answerItem(runner, 76, [{ question: 'Q', reply: 'Oui' }], null, null, '', 'e7')
   await showItem(runner, 3)
   await imageOf(runner, 3, 'e1', 0)
   assert.equal(calls.length, 4)

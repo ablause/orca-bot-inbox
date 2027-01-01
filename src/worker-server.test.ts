@@ -115,11 +115,13 @@ async function started(host?: MockHost): Promise<TestWorker> {
 type Asked = { bot: string; server: string | null }
 const PAIRED_ITEM: Asked = { bot: 'Reviewer', server: 'build-mac' }
 /** Why an answer did not leave, as the panel shows it, or null when it left. */
-const refusal = (mounted: TestWorker, asked: Asked) =>
-  mounted.request('item.answer', { ...asked, number: 7, answers: [{ question: 'Ship it?', reply: 'Yes' }] }).then(
-    (answer) => (answer.sent ? null : (answer.reason ?? '')),
-    (error: Error) => error.message
-  )
+const refusal = (mounted: TestWorker, asked: Asked, questionId = `e-${asked.bot}`) =>
+  mounted
+    .request('item.answer', { ...asked, number: 7, questionId, answers: [{ question: 'Ship it?', reply: 'Yes' }] })
+    .then(
+      (answer) => (answer.sent ? null : (answer.reason ?? '')),
+      (error: Error) => error.message
+    )
 const toPaired = /--to bot:Reviewer .*--environment build-mac --json/
 
 test("an answer goes to its item's server, even when no read has said yet where the bots live", async () => {
@@ -151,7 +153,7 @@ test('two bots of one name are each answered on their own computer', async () =>
   listBots(PAIRED, { name: 'Reviewer' })
   const mounted = await started()
   await refusal(mounted, PAIRED_ITEM)
-  await refusal(mounted, { bot: 'Reviewer', server: null })
+  await refusal(mounted, { bot: 'Reviewer', server: null }, 'e-Local')
   assert.deepEqual(
     sends().map((line) => line.split('--environment ')[1]),
     ['build-mac --json', 'local --json']
@@ -167,6 +169,28 @@ test("a bot of this computer is answered with the item's reading and the sending
     ['bot item show', 'orchestration send --from']
   )
   assert.match(sends()[0]!, /--to bot:Local .*--environment local --json/)
+})
+
+test('an answer to a question the bot has replaced is refused, and the new question still needs you', async () => {
+  listBots(LOCAL)
+  listItems('here', 'e-Local')
+  const mounted = await started()
+  const answer = {
+    bot: 'Local',
+    server: null,
+    number: 7,
+    questionId: 'e-old',
+    answers: [{ question: 'Q', reply: 'A' }]
+  }
+  assert.deepEqual(await mounted.request('item.answer', answer), {
+    sent: false,
+    reason: "Rien n'a été envoyé : Local a changé sa question. Réponds à la nouvelle.",
+    changed: true
+  })
+  assert.deepEqual(sends(), [])
+  assert.equal((await mounted.request('board.load')).items[0]?.status, 'needs_you')
+  // the one it asks now takes an answer
+  assert.equal((await mounted.request('item.answer', { ...answer, questionId: 'e-Local' })).sent, true)
 })
 
 test('a request that does not say which computer it is about runs no command', async () => {
